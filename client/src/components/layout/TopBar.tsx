@@ -1,9 +1,16 @@
-import { Menu, Play, Search, Wifi } from 'lucide-react';
-import { useHealth } from '../../api/hooks';
+import { Loader2, Menu, Play, Search, Wifi } from 'lucide-react';
+import { useHealth, useSyncStatus } from '../../api/hooks';
 import { useUiStore } from '../../store/uiStore';
 
 export function TopBar() {
-  const { data: health, isLoading } = useHealth();
+  const { data: health } = useHealth();
+  const { data: syncStatus } = useSyncStatus();
+  const isScanning = Boolean(syncStatus?.isScanning);
+  const syncLabel = isScanning
+    ? syncStatus && syncStatus.totalFiles > 0
+      ? `Syncing ${syncStatus.processedFiles}/${syncStatus.totalFiles}`
+      : 'Syncing'
+    : 'Idle';
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const setMobileSidebarOpen = useUiStore((state) => state.setMobileSidebarOpen);
   const profile = health?.activeProfile;
@@ -58,16 +65,25 @@ export function TopBar() {
 
       <div className="flex shrink-0 items-center gap-2">
         <div
-          className="hidden items-center gap-2 rounded-full border border-border-subtle bg-bg-surface px-2.5 py-1.5 text-xs text-text-secondary sm:flex"
-          title="Local library status"
+          className={`hidden items-center gap-2 rounded-full border px-2.5 py-1.5 text-xs sm:flex ${
+            isScanning
+              ? 'border-accent-primary/40 bg-accent-primary/10 text-accent-primary'
+              : 'border-border-subtle bg-bg-surface text-text-secondary'
+          }`}
+          title={
+            isScanning
+              ? syncStatus?.currentItem
+                ? `Indexing ${syncStatus.currentItem}`
+                : 'Indexing local lecture folders'
+              : 'Local library idle'
+          }
         >
-          <span
-            className={`h-2 w-2 rounded-full ${
-              isLoading ? 'animate-pulse bg-text-muted' : 'bg-status-complete'
-            }`}
-            aria-hidden="true"
-          />
-          <span className="font-medium">Idle</span>
+          {isScanning ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <span className="h-2 w-2 rounded-full bg-status-complete" aria-hidden="true" />
+          )}
+          <span className="font-mono font-medium tabular-nums">{syncLabel}</span>
         </div>
 
         <button

@@ -4,6 +4,8 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db/prisma.js';
+import { getSyncStatus, triggerSync } from '../services/syncService.js';
+import { refreshWatchers } from '../services/watcherService.js';
 import { toRootFolderDto } from '../utils/dto.js';
 import { HttpError } from '../utils/httpError.js';
 
@@ -26,6 +28,12 @@ const folderIdSchema = z.object({
   id: z.string().trim().min(1, 'Folder id is required'),
 });
 
+const rescanSchema = z
+  .object({
+    folderId: optionalText(120),
+  })
+  .optional();
+
 folderRouter.get('/folders', async (_req, res) => {
   const folders = await prisma.rootFolder.findMany({
     orderBy: { createdAt: 'asc' },
@@ -39,6 +47,37 @@ folderRouter.get('/folders', async (_req, res) => {
   });
 
   res.json(folders.map(toRootFolderDto));
+});
+
+folderRouter.get('/folders/sync-status', (_req, res) => {
+  res.json(getSyncStatus());
+});
+
+folderRouter.post('/folders/rescan', async (req, res) => {
+  const parsed = rescanSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid rescan payload',
+      details: parsed.error.issues.map((issue) => issue.message),
+    });
+    return;
+  }
+
+  const folderId = parsed.data?.folderId;
+  if (folderId) {
+    const folder = await prisma.rootFolder.findUnique({ where: { id: folderId } });
+    if (!folder) {
+      throw new HttpError(404, 'Folder not found');
+    }
+  }
+
+  triggerSync(folderId);
+  void refreshWatchers();
+  res.json({
+    started: true,
+    folderId: folderId ?? null,
+    status: getSyncStatus(),
+  });
 });
 
 folderRouter.post('/folders', async (req, res) => {
@@ -95,6 +134,8 @@ folderRouter.post('/folders', async (req, res) => {
       },
     });
 
+    triggerSync(created.id);
+    void refreshWatchers();
     res.status(201).json(toRootFolderDto(created));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -121,6 +162,7 @@ folderRouter.delete('/folders/:id', async (req, res) => {
 
   // Unregistering only removes database records. Disk files are never touched.
   await prisma.rootFolder.delete({ where: { id: folder.id } });
+  void refreshWatchers();
 
   res.json({ success: true, id: folder.id });
 });

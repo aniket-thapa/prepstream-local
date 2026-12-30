@@ -53,16 +53,25 @@ export function HomePage() {
                   {folders.length}
                 </p>
                 <p className="mt-1 text-sm text-text-secondary">
-                  Folder sync and playlists arrive in the next build step.
+                  Indexed folders become playlists in Courses &amp; Playlists.
                 </p>
               </div>
-              <Link
-                to="/settings"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-bg-hover"
-              >
-                Manage folders
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to="/courses"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent-primary px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
+                >
+                  Open Courses
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/settings"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-bg-hover"
+                >
+                  Manage folders
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
             </div>
           </div>
         )}

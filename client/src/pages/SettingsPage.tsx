@@ -5,9 +5,16 @@ import {
   FolderPlus,
   HardDrive,
   Loader2,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
-import { useDeleteFolder, useFolders, useHealth } from '../api/hooks';
+import {
+  useDeleteFolder,
+  useFolders,
+  useHealth,
+  useRescanFolders,
+  useSyncCompletionInvalidation,
+} from '../api/hooks';
 import type { RootFolder } from '../api/types';
 import { ServerFolderBrowserModal } from '../components/folders/ServerFolderBrowserModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -29,6 +36,9 @@ export function SettingsPage() {
   const healthQuery = useHealth();
   const foldersQuery = useFolders();
   const deleteFolder = useDeleteFolder();
+  const rescan = useRescanFolders();
+  const syncQuery = useSyncCompletionInvalidation();
+  const isScanning = syncQuery.data?.isScanning ?? false;
 
   const health = healthQuery.data;
   const folders = foldersQuery.data ?? [];
@@ -60,14 +70,28 @@ export function SettingsPage() {
             Manage local lecture folders and library preferences.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setBrowserOpen(true)}
-          className="inline-flex items-center gap-2 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base"
-        >
-          <FolderPlus className="h-4 w-4" aria-hidden="true" />
-          Add Lecture Folder
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => rescan.mutate(undefined)}
+            disabled={isScanning || rescan.isPending || folders.length === 0}
+            className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-3.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${isScanning || rescan.isPending ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            {isScanning ? 'Rescanning...' : 'Rescan All'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setBrowserOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base"
+          >
+            <FolderPlus className="h-4 w-4" aria-hidden="true" />
+            Add Lecture Folder
+          </button>
+        </div>
       </header>
 
       {ffmpegMissing && (
