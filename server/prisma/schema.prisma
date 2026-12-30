@@ -1,0 +1,207 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:../../data/prepstream.db"
+}
+
+model Profile {
+  id            String          @id @default(cuid())
+  name          String          @unique
+  avatarColor   String          @default("#3B82F6")
+  dailyGoalMins Int             @default(180)
+  createdAt     DateTime        @default(now())
+
+  appState        AppState?
+  progress        VideoProgress[]
+  watchHistory    WatchHistory[]
+  notes           BookmarkNote[]
+  customPlaylists CustomPlaylist[]
+  studySessions   StudySession[]
+}
+
+model RootFolder {
+  id             String     @id @default(cuid())
+  name           String
+  absPath        String     @unique
+  defaultExam    String?    // e.g., "SSC CGL", "UPSC", "GATE CS", "IBPS", "RRB"
+  defaultSubject String?
+  isOnline       Boolean    @default(true)
+  lastScannedAt  DateTime?
+  createdAt      DateTime   @default(now())
+
+  playlists      Playlist[]
+}
+
+model Playlist {
+  id                String          @id @default(cuid())
+  rootFolderId      String
+  rootFolder        RootFolder      @relation(fields: [rootFolderId], references: [id], onDelete: Cascade)
+  title             String
+  folderPath        String          @unique
+  examTag           String          @default("General")
+  subject           String          @default("Uncategorized")
+  teacher           String          @default("Unknown")
+  preferredSpeed    Float           @default(1.0)
+  isPinned          Boolean         @default(false)
+  isOnline          Boolean         @default(true)
+  lastOpenedAt      DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  videos            Video[]
+  documents         StudyDocument[]
+  watchHistory      WatchHistory[]
+
+  @@index([examTag])
+  @@index([subject])
+  @@index([lastOpenedAt])
+}
+
+model Video {
+  id                  String   @id @default(cuid())
+  playlistId          String
+  playlist            Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  title               String
+  fileName            String
+  filePath            String   @unique
+  fileHash            String   // Fast partial SHA-256 (size + first 64KB + last 64KB)
+  fileSizeBytes       BigInt
+  durationSec         Float    @default(0)
+  width               Int?
+  height              Int?
+  videoCodec          String?  // e.g., "h264", "hevc", "vp9"
+  audioCodec          String?  // e.g., "aac", "ac3", "opus"
+  containerFormat     String?  // e.g., "mp4", "mkv", "webm"
+  isBrowserCompatible Boolean  @default(true)
+  thumbnailPath       String?  // Relative path inside data/cache/thumbnails
+  sortOrder           Int      @default(0)
+  isMissing           Boolean  @default(false) // Soft flag if drive unplugged or file removed
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  progress            VideoProgress[]
+  watchHistory        WatchHistory[]
+  notes               BookmarkNote[]
+  customPlaylistItems CustomPlaylistItem[]
+
+  @@index([playlistId, sortOrder])
+  @@index([fileHash])
+}
+
+model StudyDocument {
+  id            String   @id @default(cuid())
+  playlistId    String
+  playlist      Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  title         String
+  fileName      String
+  filePath      String   @unique
+  fileSizeBytes BigInt
+  fileType      String   // "pdf" | "image" | "txt"
+  isMissing     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([playlistId])
+}
+
+model VideoProgress {
+  id              String    @id @default(cuid())
+  profileId       String
+  profile         Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  videoId         String
+  video           Video     @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  lastPositionSec Float     @default(0)
+  maxWatchedSec   Float     @default(0)
+  isCompleted     Boolean   @default(false)
+  completedAt     DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([profileId, videoId])
+  @@index([profileId, updatedAt])
+}
+
+model WatchHistory {
+  id              String   @id @default(cuid())
+  profileId       String
+  profile         Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  videoId         String
+  video           Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  playlistId      String
+  playlist        Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  positionSec     Float    @default(0)
+  watchedDeltaSec Float    @default(0)
+  watchedAt       DateTime @default(now())
+
+  @@index([profileId, watchedAt])
+}
+
+model BookmarkNote {
+  id           String   @id @default(cuid())
+  profileId    String
+  profile      Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  videoId      String
+  video        Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  timestampSec Float
+  title        String
+  content      String   @default("")
+  tag          String   @default("REVISION") // "FORMULA" | "DOUBT" | "REVISION" | "PYQ" | "TRICK"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([profileId, videoId, timestampSec])
+  @@index([tag])
+}
+
+model CustomPlaylist {
+  id          String               @id @default(cuid())
+  profileId   String
+  profile     Profile              @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title       String
+  description String               @default("")
+  isSystem    Boolean              @default(false) // true for built-in "Watch Later"
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  items       CustomPlaylistItem[]
+
+  @@index([profileId])
+}
+
+model CustomPlaylistItem {
+  id               String         @id @default(cuid())
+  customPlaylistId String
+  customPlaylist   CustomPlaylist @relation(fields: [customPlaylistId], references: [id], onDelete: Cascade)
+  videoId          String
+  video            Video          @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  sortOrder        Int            @default(0)
+  addedAt          DateTime       @default(now())
+
+  @@unique([customPlaylistId, videoId])
+  @@index([customPlaylistId, sortOrder])
+}
+
+model StudySession {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  dateStr     String   // "YYYY-MM-DD" in local timezone
+  subject     String   @default("Uncategorized")
+  watchedSecs Float    @default(0)
+
+  @@unique([profileId, dateStr, subject])
+  @@index([profileId, dateStr])
+}
+
+model AppState {
+  id                   String   @id @default(cuid())
+  profileId            String   @unique
+  profile              Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  lastOpenedPlaylistId String?
+  lastPlayedVideoId    String?
+  defaultPlaybackSpeed Float    @default(1.0)
+  autoplayNext         Boolean  @default(true)
+  theaterMode          Boolean  @default(false)
+  updatedAt            DateTime @updatedAt
+}

@@ -1,0 +1,22 @@
+{
+  "name": "prepstream-local",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline YouTube-style Learning Management System for Indian government exam preparation.",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "prisma:generate": "npm run prisma:generate -w server",
+    "db:push": "npm run db:push -w server",
+    "setup": "npm run prisma:generate && npm run db:push",
+    "dev": "concurrently -k -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run prisma:generate && npm run build -w client && npm run build -w server",
+    "start": "npm run start -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client"
+  },
+  "devDependencies": {
+    "concurrently": "9.2.1"
+  }
+}

@@ -1,0 +1,126 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router } from 'express';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { prisma } from '../db/prisma.js';
+import { toRootFolderDto } from '../utils/dto.js';
+import { HttpError } from '../utils/httpError.js';
+
+export const folderRouter = Router();
+
+const optionalText = (maxLength: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().max(maxLength).optional(),
+  );
+
+const createFolderSchema = z.object({
+  absPath: z.string().trim().min(1, 'absPath is required'),
+  name: optionalText(120),
+  defaultExam: optionalText(80),
+  defaultSubject: optionalText(80),
+});
+
+const folderIdSchema = z.object({
+  id: z.string().trim().min(1, 'Folder id is required'),
+});
+
+folderRouter.get('/folders', async (_req, res) => {
+  const folders = await prisma.rootFolder.findMany({
+    orderBy: { createdAt: 'asc' },
+    include: {
+      playlists: {
+        select: {
+          _count: { select: { videos: true } },
+        },
+      },
+    },
+  });
+
+  res.json(folders.map(toRootFolderDto));
+});
+
+folderRouter.post('/folders', async (req, res) => {
+  const parsed = createFolderSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid folder payload',
+      details: parsed.error.issues.map((issue) => issue.message),
+    });
+    return;
+  }
+
+  const rawAbsPath = parsed.data.absPath;
+  if (!path.isAbsolute(rawAbsPath)) {
+    throw new HttpError(400, 'absPath must be an absolute filesystem path');
+  }
+
+  const absPath = path.resolve(rawAbsPath);
+
+  let stats: fs.Stats;
+  try {
+    stats = await fs.promises.stat(absPath);
+  } catch {
+    throw new HttpError(400, 'Folder does not exist on disk');
+  }
+
+  if (!stats.isDirectory()) {
+    throw new HttpError(400, 'Registered path must be a directory');
+  }
+
+  const existing = await prisma.rootFolder.findUnique({ where: { absPath } });
+  if (existing) {
+    throw new HttpError(409, 'Folder is already registered');
+  }
+
+  const fallbackName = path.basename(absPath) || absPath;
+  const name = parsed.data.name ?? fallbackName.replace(/_/g, ' ');
+
+  try {
+    const created = await prisma.rootFolder.create({
+      data: {
+        name,
+        absPath,
+        defaultExam: parsed.data.defaultExam ?? null,
+        defaultSubject: parsed.data.defaultSubject ?? null,
+        isOnline: true,
+      },
+      include: {
+        playlists: {
+          select: {
+            _count: { select: { videos: true } },
+          },
+        },
+      },
+    });
+
+    res.status(201).json(toRootFolderDto(created));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new HttpError(409, 'Folder is already registered');
+    }
+    throw error;
+  }
+});
+
+folderRouter.delete('/folders/:id', async (req, res) => {
+  const parsed = folderIdSchema.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid folder id',
+      details: parsed.error.issues.map((issue) => issue.message),
+    });
+    return;
+  }
+
+  const folder = await prisma.rootFolder.findUnique({ where: { id: parsed.data.id } });
+  if (!folder) {
+    throw new HttpError(404, 'Folder not found');
+  }
+
+  // Unregistering only removes database records. Disk files are never touched.
+  await prisma.rootFolder.delete({ where: { id: folder.id } });
+
+  res.json({ success: true, id: folder.id });
+});

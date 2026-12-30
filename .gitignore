@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server/public/
+server/dist/
+data/*
+!data/.gitkeep
+*.log
+.DS_Store
+.env

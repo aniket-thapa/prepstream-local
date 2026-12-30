@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+:root {
+  --bg-base: #0B0D10;
+  --bg-surface: #13161C;
+  --bg-elevated: #1B2029;
+  --bg-hover: #242B37;
+  --border-subtle: #252B36;
+  --text-primary: #F3F4F6;
+  --text-secondary: #9CA3AF;
+  --text-muted: #6B7280;
+  --accent-primary: #3B82F6;
+  --accent-hover: #60A5FA;
+  --status-complete: #10B981;
+  --status-warning: #F59E0B;
+  --status-danger: #EF4444;
+  --tag-formula: #8B5CF6;
+  --tag-doubt: #F97316;
+  --tag-pyq: #06B6D4;
+}
+
+@theme inline {
+  --color-bg-base: var(--bg-base);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-hover: var(--bg-hover);
+  --color-border-subtle: var(--border-subtle);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent-primary: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-status-complete: var(--status-complete);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger: var(--status-danger);
+  --color-tag-formula: var(--tag-formula);
+  --color-tag-doubt: var(--tag-doubt);
+  --color-tag-pyq: var(--tag-pyq);
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html {
+  background-color: var(--bg-base);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-subtle) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-subtle);
+  border-radius: 9999px;
+}
+
+::selection {
+  background-color: rgba(59, 130, 246, 0.35);
+  color: var(--text-primary);
+}
+
+button,
+a,
+input {
+  -webkit-tap-highlight-color: transparent;
+}
