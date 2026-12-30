@@ -6,13 +6,14 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { api } from './client';
+import { api, PROFILE_STORAGE_KEY } from './client';
 import type {
   AddFolderPayload,
   AnalyticsResponse,
   BookmarkNoteDto,
   BrowseResponse,
   CreateNotePayload,
+  CreateProfilePayload,
   CustomPlaylistDto,
   HealthResponse,
   HistoryResponse,
@@ -23,6 +24,8 @@ import type {
   PlaylistDetail,
   PlaylistFilters,
   PlaylistSummary,
+  ProfileDto,
+  ProfileImportResponse,
   RescanResponse,
   RootFolder,
   SearchResponse,
@@ -30,6 +33,7 @@ import type {
   ToggleCompleteResponse,
   UpdateNotePayload,
   UpdatePlaylistPayload,
+  UpdateProfilePayload,
   VideoDetail,
 } from './types';
 
@@ -458,4 +462,56 @@ export function useBrowse(path: string | null, enabled: boolean) {
     retry: false,
     staleTime: 5_000,
   });
+}
+
+export function useProfiles() {
+  return useQuery({
+    queryKey: ['profiles'],
+    queryFn: () => api.get<ProfileDto[]>('/api/profiles'),
+  });
+}
+
+export function useCreateProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateProfilePayload) =>
+      api.post<ProfileDto>('/api/profiles', payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['profiles'] });
+    },
+  });
+}
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; payload: UpdateProfilePayload }) =>
+      api.patch<ProfileDto>(`/api/profiles/${encodeURIComponent(input.id)}`, input.payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['profiles'] });
+      void queryClient.invalidateQueries({ queryKey: ['health'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export function useImportProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (backup: unknown) =>
+      api.post<ProfileImportResponse>('/api/profiles/import', backup),
+    onSuccess: () => {
+      void queryClient.invalidateQueries();
+    },
+  });
+}
+
+/** Stores the active profile id and resets cached queries so profile data stays isolated. */
+export function useActivateProfile() {
+  const queryClient = useQueryClient();
+  return (profileId: string) => {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, profileId);
+    void queryClient.resetQueries();
+  };
 }

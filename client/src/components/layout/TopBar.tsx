@@ -1,8 +1,13 @@
+import { useState } from 'react';
 import { Loader2, Menu, Play, Search, Wifi } from 'lucide-react';
 import { useHealth, useSyncStatus } from '../../api/hooks';
 import { useUiStore } from '../../store/uiStore';
+import { LanShareQrModal } from '../share/LanShareQrModal';
+import { ProfileSwitcherModal } from '../share/ProfileSwitcherModal';
 
 export function TopBar() {
+  const [lanShareOpen, setLanShareOpen] = useState(false);
+  const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
   const { data: health } = useHealth();
   const { data: syncStatus } = useSyncStatus();
   const isScanning = Boolean(syncStatus?.isScanning);
@@ -90,20 +95,20 @@ export function TopBar() {
 
         <button
           type="button"
-          disabled
-          title="LAN sharing arrives in Phase 5"
+          onClick={() => setLanShareOpen(true)}
+          title="Share on local Wi-Fi (LAN QR)"
           aria-label="LAN Share"
-          className="flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg text-text-muted opacity-60"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
         >
           <Wifi className="h-[18px] w-[18px]" aria-hidden="true" />
         </button>
 
         <button
           type="button"
-          disabled
-          title={profile ? `Profile: ${profile.name}` : 'Profile switcher arrives in Phase 5'}
+          onClick={() => setProfileSwitcherOpen(true)}
+          title={profile ? `Profile: ${profile.name} — switch profile` : 'Switch profile'}
           aria-label="Active profile"
-          className="flex cursor-default items-center gap-2 rounded-full border border-border-subtle bg-bg-surface py-1 pl-1 pr-2.5"
+          className="flex items-center gap-2 rounded-full border border-border-subtle bg-bg-surface py-1 pl-1 pr-2.5 transition-colors hover:border-bg-hover hover:bg-bg-elevated focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
         >
           <span
             className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold text-white"
@@ -116,6 +121,12 @@ export function TopBar() {
           </span>
         </button>
       </div>
+
+      <LanShareQrModal open={lanShareOpen} onClose={() => setLanShareOpen(false)} />
+      <ProfileSwitcherModal
+        open={profileSwitcherOpen}
+        onClose={() => setProfileSwitcherOpen(false)}
+      />
     </header>
   );
 }

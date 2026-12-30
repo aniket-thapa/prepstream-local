@@ -1,9 +1,9 @@
 # PrepStream Local — Build Progress & Session Ledger
 
 ## Current Status
-- **Active Phase:** Phase 4 Complete — ready for Phase 5
-- **Last Completed Task:** Phase 4 progress/beacon persistence + 92% auto-complete, Home Continue Watching/goal strip, History page, Revision Hub full notes CRUD, Custom Virtual Playlists + Watch Later manager, Ctrl+K Command Palette, and Analytics dashboard (streak, 90-day heatmap, subject hours)
-- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live API smoke (progress/beacon/auto-complete/history/notes/custom playlists/search/analytics) and Playwright E2E passed with 0 console errors and 0 external requests
+- **Active Phase:** Phase 5 Complete — all PRD phases implemented
+- **Last Completed Task:** Phase 5 local profile switcher + isolation, LAN IP detection + offline QR modal, JSON Export/Import matched by `fileHash`/`fileName`, single-port production startup with browser auto-open + graceful `EADDRINUSE`, and one-click launchers/desktop shortcut/Docker files
+- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live API smoke (59 checks), Playwright E2E (0 console errors, 0 external requests), LAN 206 streaming, EADDRINUSE probes, launcher/desktop-shortcut tests, and Docker build + runtime smoke all passed
 - **Blocking Issues:** None
 
 ## Phase Checklist
@@ -44,12 +44,12 @@
 - [x] Phase 4 verification passed (tab-close beacon resume test + zero console errors/external requests)
 
 ### Phase 5: LAN Sharing, Profiles, Portability & One-Click Launchers
-- [ ] Local Profile Switcher (`X-Profile-Id`) + isolated history/notes per profile
-- [ ] `networkService.ts` LAN IP detection + offline `qrcode` modal
-- [ ] JSON Export/Import matched by `fileHash` + `fileName` fallback
-- [ ] Single-port production build (`client` -> `server/public`, SPA fallback, `EADDRINUSE` browser reopen)
-- [ ] `launch.sh`, `install-desktop-shortcut.sh`, `launch.bat`, `launch.command`, `Dockerfile`, `docker-compose.yml`
-- [ ] Phase 5 verification passed (zero external network requests in DevTools + LAN stream verified)
+- [x] Local Profile Switcher (`X-Profile-Id`) + isolated history/notes per profile
+- [x] `networkService.ts` LAN IP detection + offline `qrcode` modal
+- [x] JSON Export/Import matched by `fileHash` + `fileName` fallback
+- [x] Single-port production build (`client` -> `server/public`, SPA fallback, `EADDRINUSE` browser reopen)
+- [x] `launch.sh`, `install-desktop-shortcut.sh`, `launch.bat`, `launch.command`, `Dockerfile`, `docker-compose.yml`
+- [x] Phase 5 verification passed (zero external network requests in DevTools + LAN stream verified)
 
 ## Architecture Decisions & Drift Log
 - Pinned stable versions chosen for Phase 1: Express `5.3.0`, Prisma `6.19.3`, Zod `4.6.7`, React `19.3.1`, Vite `6.4.6`, Tailwind CSS `4.3.5` + `@tailwindcss/vite`, TypeScript `5.9.3`, TanStack Query `5.109.0`, Zustand `5.1.1`, React Router `7.18.8`, lucide-react `1.97.0`, fontsource `6.0.2`, tsx `4.23.18`, concurrently `9.2.1`.
@@ -78,6 +78,11 @@
 - Home API (`GET /api/home`) returns active profile, latest incomplete `continueWatching` (plus top 4 list), recent/pinned playlists, and today goal/streak stats. Analytics API (`GET /api/analytics`) computes current/longest streak, today goal, total study hours, completed count, 90-day local heatmap, and subject-wise seconds/percent. Heatmap intensity levels: 0 (<1m), 1 (<30m), 2 (<60m), 3 (<120m), 4 (>=120m).
 - Sidebar now renders up to 5 pinned playlists as quick links. Courses page has `Folder Playlists` / `Custom Playlists` tabs; custom manager supports create, inline delete, up/down reorder, remove item, and Play First. `PlaylistCard` edit button is optional so Home cards omit edit affordance.
 - `date.ts` uses local timezone `YYYY-MM-DD` keys for StudySession/day grouping. Client `hooks.ts` adds progress/notes/home/history/custom-playlist/search/analytics hooks and `invalidateMediaProgressQueries`. `uiStore` tracks `commandPaletteOpen`. Toast and goal/streak labels use singular/plural properly; remaining-time badge still shows 1x, 2x, and active-speed chip.
+- Phase 5 pinned `qrcode` `1.5.4` and `@types/qrcode` `1.5.6` in `server/package.json` (exact). `networkService.ts` scores non-internal IPv4 interfaces (prefers private Wi-Fi/Ethernet, deprioritizes docker/veth/vpn), caches QR PNG data URLs per URL, and feeds `GET /api/health` (`lanUrl`, `localUrl`, `qrDataUrl`). QR uses dark `#0B0D10` modules on `#F3F4F6` light background and is generated 100% locally.
+- `profileRoutes.ts` implements `GET/POST /api/profiles`, `PATCH /api/profiles/:id` (name/avatarColor/dailyGoalMins + AppState prefs), `GET /api/profiles/export`, and `POST /api/profiles/import`. New profiles create AppState + system `Watch Later` in one transaction; duplicate names return 409. Export returns an attachment JSON (`format: "prepstream-backup"`, `version: 1`) with playlist tags, progress, notes, and custom playlists keyed by video `fileHash` + `fileName`. Import validates with Zod (400 on malformed), matches playlists by `folderPath` then `title`, videos by `fileHash` then `fileName` (case-insensitive fallback), clamps progress/note timestamps to duration, dedupes notes by video+timestamp+title, merges custom playlists by title, and returns a summary with unmatched counts.
+- `browserService.ts` opens the default browser (`xdg-open`/`open`/`cmd start`) best-effort unless `NO_BROWSER=1`, and probes `/api/health` to distinguish an existing PrepStream instance from another app. `index.ts` waits for `listening` before starting watchers/sync, opens the browser automatically (skipped for `npm run dev`), exits 0 + reopens browser on PrepStream `EADDRINUSE`, and exits 1 on a foreign port conflict. Express JSON body limit raised to `10mb` for backup imports.
+- Client `useActivateProfile` stores `prepstream.profileId` and calls `queryClient.resetQueries()` so profile switch clears cached data and refetches active queries; `TopBar` LAN and profile buttons open `LanShareQrModal` and `ProfileSwitcherModal`. Settings exposes active profile daily goal editing, LAN QR trigger, Export JSON download, and Import JSON file input with summary/errors.
+- Root `launch.sh`/`launch.command` check Node/ffmpeg, run first-time `npm install` + `setup` + `build` when needed, reuse an existing healthy instance, start `node server/dist/index.js` in background with `NO_BROWSER=1`, poll health, and open the browser. `install-desktop-shortcut.sh` writes a local SVG icon + `.desktop` entry under `$XDG_DATA_HOME` (or `~/.local/share`). `launch.bat` mirrors the Windows flow. `Dockerfile` builds client/server in a Node 22 stage and runs a Node 22 + ffmpeg runtime stage (`npm run db:push && node server/dist/index.js`, `NO_BROWSER=1`); `docker-compose.yml` mounts `./data:/app/data` and `${LECTURES_DIR:-./lectures}:/lectures:ro`.
 
 ## Session Log
 *(Append a new entry after every session using the format below)*
@@ -175,3 +180,26 @@
   - Cleanup: stopped test server; removed fixture `/tmp/opencode/prepstream-p4-test` + smoke script/log/pid; cleared thumbnails/optimized caches; DB verified baseline (1 profile, 1 AppState with null lastOpened/lastPlayed, 1 system Watch Later with 0 items, 0 folders/playlists/videos/docs/progress/history/notes/sessions); PRAGMAs wal/5000/foreign_keys=1 intact; port 3456 free.
 - **Known Notes:** Phase 5 work intentionally untouched: Profile Switcher UI (`X-Profile-Id` header stored in localStorage already sent by API client), LAN QR modal, JSON export/import, single-port launchers/desktop shortcut/Docker. TopBar LAN/Profile buttons remain disabled placeholders for Phase 5. Watch Page notes tab supports add/delete; inline edit lives in Revision Hub. Settings dailyGoal editing not exposed in UI yet (API default 180). Command palette document results navigate to `/courses` since documents have no standalone viewer.
 - **Next Action:** Start Phase 5 — Profile Switcher, LAN IP + offline QR modal, JSON Export/Import, single-port production launcher scripts (`launch.sh`, `install-desktop-shortcut.sh`, `launch.bat`, `launch.command`), `Dockerfile` + `docker-compose.yml` per `PRD.md`.
+
+### Session 5 — Phase 5 LAN Sharing, Profiles, Portability & One-Click Launchers
+- **Date:** 2026-12-31
+- **Goal:** Execute only Phase 5 of `PRD.md`: local profile switcher/isolation, LAN IP detection + offline QR modal, JSON export/import, single-port production startup/browser open/graceful `EADDRINUSE`, and one-click launcher/desktop/Docker packaging.
+- **Files Created:**
+  - Server: `server/src/services/networkService.ts`, `server/src/services/browserService.ts`, `server/src/routes/profileRoutes.ts`
+  - Client: `client/src/components/share/LanShareQrModal.tsx`, `client/src/components/share/ProfileSwitcherModal.tsx`
+  - Root: `launch.sh`, `launch.command`, `install-desktop-shortcut.sh`, `launch.bat`, `Dockerfile`, `docker-compose.yml`, `.dockerignore`
+- **Files Modified:**
+  - Server: `server/package.json`, `package-lock.json` (`qrcode` 1.5.4 + `@types/qrcode` 1.5.6 exact), `server/src/index.ts`, `server/src/routes/healthRoutes.ts`
+  - Client: `client/src/api/client.ts` (`downloadProfileBackup`), `client/src/api/types.ts` (profiles/backup/health fields), `client/src/api/hooks.ts` (profile/import/activate hooks), `client/src/components/layout/TopBar.tsx` (active LAN/profile buttons + modals), `client/src/pages/SettingsPage.tsx` (Study Profile, LAN Sharing, Backup & Portability sections)
+- **Verification:**
+  - `npm run typecheck` — server + client 0 errors; `npm run build` — Vite client -> `server/public`, `tsc` server -> `server/dist`, passed.
+  - Live API smoke (built server, 59 checks, 59 pass): `/api/health` returned `lanUrl`, `localUrl`, PNG `qrDataUrl` (valid PNG magic); `GET/POST/PATCH /api/profiles` CRUD + default AppState + system `Watch Later` + 409 duplicate + 400 invalid + 404 missing; profile isolation verified (new profile saw no Default progress/notes/history/custom playlists); export returned attachment JSON (`prepstream-backup` v1) with playlist tags/progress/notes/custom playlists keyed by `fileHash`+`fileName`; import restored tags/progress/notes/custom playlists, handled `fileHash` -> `fileName` and `folderPath` -> `title` fallbacks, deduped notes, reported unmatched video count, rejected invalid backups with 400; SPA fallback `/settings` 200, API 404 JSON, local JS asset 200.
+  - LAN stream test against `http://192.168.1.3:3456`: health 200, video `Range: bytes=0-99` returned 206 with 100 bytes + `Content-Range: bytes 0-99/...`, thumbnail 200 JPEG, PDF doc 200 inline, `/settings` 200.
+  - Production startup: second instance with `NO_BROWSER=1` exited 0 with `PrepStream Local is already running at http://localhost:3456`; foreign HTTP app on port 3999 caused exit 1 with `Port 3999 is already in use by another application`; auto-open path on port 3458 with fake `xdg-open` logged `xdg-open http://localhost:3458`.
+  - Playwright E2E (Chromium headless, built SPA, 20 checks pass): Settings renders Study Profile/LAN Sharing/Backup & Portability; LAN modal shows `http://192.168.1.3:3456`, offline PNG QR data URL, copy + local URL; profile switcher lists Default + QA profile, switching stores `prepstream.profileId` and updates Settings goal 150; creating `Guest QA` (goal 90) switches active profile and shows empty isolated notes; Export downloads `prepstream-backup-YYYY-MM-DD.json` with expected notes/custom playlists; importing in Guest via file input shows summary (`1 playlist tags, 1 progress records, 1 notes, 2 custom playlists (1 items)`) and makes imported note visible; saving Default daily goal 200 persists via `/api/health`; Home renders; 0 console errors, 0 page errors, 0 external requests.
+  - `useActivateProfile` re-verified with `queryClient.resetQueries()` (profile switch updates Settings goal 123 with 0 console errors).
+  - Launchers/packaging: `bash -n` passed for `launch.sh`, `launch.command`, `install-desktop-shortcut.sh`; `./launch.sh` reused running instance and opened URL, fresh launch started background server + health ready + fake `xdg-open`; `install-desktop-shortcut.sh` with temp `HOME`/`XDG_DATA_HOME` wrote `.desktop` with absolute `Exec` + local SVG icon; `docker compose config` valid; `docker build -t prepstream-local:qa .` passed; container smoke on port 3457 returned health + seeded Default profile; test image removed.
+  - Offline/dark scan: only `http://localhost` fallback in `LanShareQrModal` (local URL excepted); existing intentional video-overlay `bg-white/xx` only; no external URLs/CDNs/Google Fonts.
+  - Cleanup: stopped all test servers; removed fixture `/tmp/opencode/prepstream-p5-test`, temp scripts/logs/fake bin, test thumbnails/optimized cache; verified DB baseline (1 Default profile with `avatarColor #3B82F6` + `dailyGoalMins 180`, 1 AppState default, 1 system Watch Later with 0 items, 0 folders/playlists/videos/docs/notes/progress/history/sessions); PRAGMAs `wal`/`5000`/`foreign_keys=1`; port 3456 free.
+- **Known Notes:** `docker-compose.yml` mounts `${LECTURES_DIR:-./lectures}:/lectures:ro`; set `LECTURES_DIR` or create `./lectures` before `docker compose up -d`. `npm start` / `node server/dist/index.js` auto-opens the browser unless `NO_BROWSER=1`; `npm run dev` skips auto-open. QR data URL is embedded in `/api/health` and cached in memory per LAN URL. `launch.sh`/`launch.command` leave the background server running and write `data/prepstream.pid` + `data/launch.log`.
+- **Next Action:** All PRD phases complete. Launch with `./launch.sh` (Linux), `launch.command` (macOS), `launch.bat` (Windows), `npm start`, or `docker compose up -d`.

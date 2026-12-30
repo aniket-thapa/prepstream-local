@@ -10,10 +10,52 @@ export interface HealthResponse {
   version: string;
   port: number;
   lanUrl: string | null;
+  localUrl: string;
+  qrDataUrl: string | null;
   ffmpegAvailable: boolean;
   ffprobeAvailable: boolean;
   activeProfile: ActiveProfile | null;
   timestamp: string;
+}
+
+export interface ProfileAppState {
+  defaultPlaybackSpeed: number;
+  autoplayNext: boolean;
+  theaterMode: boolean;
+}
+
+export interface ProfileDto extends ActiveProfile {
+  createdAt: string;
+  appState: ProfileAppState | null;
+}
+
+export interface CreateProfilePayload {
+  name: string;
+  avatarColor?: string;
+  dailyGoalMins?: number;
+}
+
+export interface UpdateProfilePayload {
+  name?: string;
+  avatarColor?: string;
+  dailyGoalMins?: number;
+  appState?: Partial<ProfileAppState>;
+}
+
+export interface ProfileImportSummary {
+  playlistsMatched: number;
+  playlistsUnmatched: number;
+  progressImported: number;
+  notesImported: number;
+  customPlaylistsImported: number;
+  customPlaylistItemsImported: number;
+  unmatchedVideos: number;
+}
+
+export interface ProfileImportResponse {
+  success: boolean;
+  profileId: string;
+  summary: ProfileImportSummary;
 }
 
 export interface DirectoryEntry {

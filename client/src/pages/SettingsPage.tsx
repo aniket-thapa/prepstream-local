@@ -1,22 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
+  Download,
   FolderOpen,
   FolderPlus,
   HardDrive,
   Loader2,
   RefreshCw,
+  Target,
   Trash2,
+  Upload,
+  Wifi,
 } from 'lucide-react';
+import { downloadProfileBackup } from '../api/client';
 import {
   useDeleteFolder,
   useFolders,
   useHealth,
+  useImportProfile,
   useRescanFolders,
   useSyncCompletionInvalidation,
+  useUpdateProfile,
 } from '../api/hooks';
-import type { RootFolder } from '../api/types';
+import type { ProfileImportSummary, RootFolder } from '../api/types';
 import { ServerFolderBrowserModal } from '../components/folders/ServerFolderBrowserModal';
+import { LanShareQrModal } from '../components/share/LanShareQrModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
 function formatTimestamp(iso: string | null): string {
@@ -31,19 +39,36 @@ function formatTimestamp(iso: string | null): string {
 
 export function SettingsPage() {
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [lanShareOpen, setLanShareOpen] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<RootFolder | null>(null);
+  const [goalInput, setGoalInput] = useState('180');
+  const [goalSaved, setGoalSaved] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSummary, setImportSummary] = useState<ProfileImportSummary | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const healthQuery = useHealth();
   const foldersQuery = useFolders();
   const deleteFolder = useDeleteFolder();
   const rescan = useRescanFolders();
+  const updateProfile = useUpdateProfile();
+  const importProfile = useImportProfile();
   const syncQuery = useSyncCompletionInvalidation();
   const isScanning = syncQuery.data?.isScanning ?? false;
 
   const health = healthQuery.data;
+  const activeProfile = health?.activeProfile ?? null;
   const folders = foldersQuery.data ?? [];
   const ffmpegMissing =
     health !== undefined && (!health.ffmpegAvailable || !health.ffprobeAvailable);
+
+  useEffect(() => {
+    if (activeProfile) {
+      setGoalInput(String(activeProfile.dailyGoalMins));
+    }
+  }, [activeProfile?.id, activeProfile?.dailyGoalMins]);
 
   const handleConfirmDelete = () => {
     if (!folderToDelete) {
@@ -60,6 +85,66 @@ export function SettingsPage() {
     deleteFolder.reset();
     setFolderToDelete(null);
   };
+
+  const handleSaveGoal = () => {
+    if (!activeProfile) {
+      return;
+    }
+    const parsed = Number(goalInput);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      return;
+    }
+    const dailyGoalMins = Math.min(1440, Math.round(parsed));
+    setGoalSaved(false);
+    updateProfile.mutate(
+      { id: activeProfile.id, payload: { dailyGoalMins } },
+      {
+        onSuccess: () => {
+          setGoalSaved(true);
+          window.setTimeout(() => setGoalSaved(false), 2500);
+        },
+      },
+    );
+  };
+
+  const handleExport = async () => {
+    setExportError(null);
+    setExporting(true);
+    try {
+      await downloadProfileBackup();
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Unable to export backup.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    setImportError(null);
+    setImportSummary(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      importProfile.mutate(parsed, {
+        onSuccess: (data) => {
+          setImportSummary(data.summary);
+        },
+        onError: (error) => {
+          setImportError(error instanceof Error ? error.message : 'Unable to import backup.');
+        },
+      });
+    } catch {
+      setImportError('Selected file is not valid JSON.');
+    }
+  };
+
+  const goalError =
+    updateProfile.error instanceof Error ? updateProfile.error.message : null;
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -284,6 +369,162 @@ export function SettingsPage() {
         </div>
       </section>
 
+      <section className="mt-8 grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
+              <Target className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold text-text-primary">Study Profile</h2>
+              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                Active profile:{' '}
+                <span className="font-medium text-text-primary">
+                  {activeProfile?.name ?? 'Default'}
+                </span>
+                . Daily goal drives the Home and Analytics progress rings.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <label htmlFor="settings-daily-goal" className="sr-only">
+                  Daily study goal in minutes
+                </label>
+                <input
+                  id="settings-daily-goal"
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={goalInput}
+                  onChange={(event) => setGoalInput(event.target.value)}
+                  className="w-28 rounded-lg border border-border-subtle bg-bg-base px-3 py-1.5 font-mono text-sm tabular-nums text-text-primary focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
+                />
+                <span className="text-xs text-text-secondary">minutes / day</span>
+                <button
+                  type="button"
+                  onClick={handleSaveGoal}
+                  disabled={!activeProfile || updateProfile.isPending}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {updateProfile.isPending && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  )}
+                  Save Goal
+                </button>
+                {goalSaved && (
+                  <span className="text-xs font-medium text-status-complete">Goal saved</span>
+                )}
+              </div>
+              {goalError && (
+                <p className="mt-2 text-xs text-status-danger">{goalError}</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
+              <Wifi className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold text-text-primary">LAN Sharing</h2>
+              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                Stream to a phone, tablet, or study partner on the same Wi-Fi with a local QR code.
+              </p>
+              {health?.lanUrl && (
+                <p className="mt-2 truncate font-mono text-xs text-text-secondary" title={health.lanUrl}>
+                  {health.lanUrl}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setLanShareOpen(true)}
+                className="mt-3 inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover"
+              >
+                <Wifi className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
+                Show QR Code
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-4 rounded-xl border border-border-subtle bg-bg-surface p-4">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
+            <Download className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold text-text-primary">Backup & Portability</h2>
+            <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+              Export your profile's playlist tags, progress, bookmarked notes, and custom playlists
+              as JSON. Import matches lectures by file hash, then by file name.
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleExport()}
+                disabled={exporting || !activeProfile}
+                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {exporting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
+                )}
+                Export JSON Backup
+              </button>
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                disabled={importProfile.isPending || !activeProfile}
+                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {importProfile.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
+                )}
+                Import JSON Backup
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={(event) => void handleImportFile(event)}
+                aria-label="Import PrepStream backup JSON"
+                className="sr-only"
+              />
+            </div>
+
+            {exportError && (
+              <p className="mt-3 rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+                {exportError}
+              </p>
+            )}
+            {importError && (
+              <p className="mt-3 rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+                {importError}
+              </p>
+            )}
+            {importSummary && (
+              <div className="mt-3 rounded-lg border border-status-complete/40 bg-status-complete/10 px-3 py-2 text-xs text-status-complete">
+                Import complete: {importSummary.playlistsMatched} playlist tags,{' '}
+                {importSummary.progressImported} progress records, {importSummary.notesImported}{' '}
+                notes, {importSummary.customPlaylistsImported} custom playlists (
+                {importSummary.customPlaylistItemsImported} items).
+                {importSummary.unmatchedVideos > 0 && (
+                  <span className="mt-1 block text-status-warning">
+                    {importSummary.unmatchedVideos} entries skipped because matching lectures are
+                    not in your library yet.
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       <section className="mt-8 rounded-xl border border-border-subtle bg-bg-surface p-4">
         <div className="flex items-start gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-status-complete">
@@ -300,6 +541,7 @@ export function SettingsPage() {
       </section>
 
       <ServerFolderBrowserModal open={browserOpen} onClose={() => setBrowserOpen(false)} />
+      <LanShareQrModal open={lanShareOpen} onClose={() => setLanShareOpen(false)} />
 
       <ConfirmDialog
         open={folderToDelete !== null}

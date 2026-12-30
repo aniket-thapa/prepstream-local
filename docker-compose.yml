@@ -1,0 +1,13 @@
+services:
+  prepstream:
+    build: .
+    container_name: prepstream-local
+    ports:
+      - "3456:3456"
+    environment:
+      PORT: "3456"
+      NO_BROWSER: "1"
+    volumes:
+      - ./data:/app/data
+      - ${LECTURES_DIR:-./lectures}:/lectures:ro
+    restart: unless-stopped

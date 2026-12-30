@@ -72,3 +72,41 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };
+
+/** Downloads the active profile's JSON backup using the current profile header. */
+export async function downloadProfileBackup(): Promise<void> {
+  const headers = new Headers();
+  const profileId = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+  if (profileId) {
+    headers.set('X-Profile-Id', profileId);
+  }
+
+  const response = await fetch('/api/profiles/export', { headers });
+  if (!response.ok) {
+    let message = `Request failed with status ${response.status}`;
+    try {
+      const payload = (await response.json()) as { error?: unknown };
+      if (typeof payload.error === 'string' && payload.error.length > 0) {
+        message = payload.error;
+      }
+    } catch {
+      // Keep the fallback status message.
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename =
+    match?.[1] ?? `prepstream-backup-${new Date().toISOString().slice(0, 10)}.json`;
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
