@@ -6,6 +6,7 @@ import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { RevisionHubPage } from './pages/RevisionHubPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { WatchPage } from './pages/WatchPage';
 
 export function App() {
   return (
@@ -14,6 +15,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/watch/:videoId" element={<WatchPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/notes" element={<RevisionHubPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />

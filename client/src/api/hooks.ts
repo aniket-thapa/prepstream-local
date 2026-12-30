@@ -3,8 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import type {
   AddFolderPayload,
+  BookmarkNoteDto,
   BrowseResponse,
+  CreateNotePayload,
   HealthResponse,
+  OptimizeVideoResponse,
   PlaylistDetail,
   PlaylistFilters,
   PlaylistSummary,
@@ -12,6 +15,7 @@ import type {
   RootFolder,
   SyncStatus,
   UpdatePlaylistPayload,
+  VideoDetail,
 } from './types';
 
 export function useHealth() {
@@ -137,6 +141,43 @@ export function useUpdatePlaylist() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
       void queryClient.invalidateQueries({ queryKey: ['playlist', variables.id] });
+    },
+  });
+}
+
+export function useVideo(videoId: string | undefined) {
+  return useQuery({
+    queryKey: ['video', videoId],
+    queryFn: () => api.get<VideoDetail>(`/api/videos/${encodeURIComponent(videoId ?? '')}`),
+    enabled: Boolean(videoId),
+    refetchInterval: (query) =>
+      query.state.data?.optimizationStatus === 'running' ? 2_000 : false,
+  });
+}
+
+export function useOptimizeVideo() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (videoId: string) =>
+      api.post<OptimizeVideoResponse>(
+        `/api/videos/${encodeURIComponent(videoId)}/optimize`,
+        {},
+      ),
+    onSuccess: (_data, videoId) => {
+      void queryClient.invalidateQueries({ queryKey: ['video', videoId] });
+    },
+  });
+}
+
+export function useCreateNote() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateNotePayload) =>
+      api.post<BookmarkNoteDto>('/api/notes', payload),
+    onSuccess: (_data, payload) => {
+      void queryClient.invalidateQueries({ queryKey: ['video', payload.videoId] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
     },
   });
 }

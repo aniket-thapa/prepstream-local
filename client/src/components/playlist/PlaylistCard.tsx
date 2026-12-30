@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { BookOpen, Pencil, Pin, WifiOff } from 'lucide-react';
 import type { PlaylistSummary } from '../../api/types';
 import { formatDurationShort } from '../../utils/format';
@@ -20,9 +21,25 @@ export function PlaylistCard({ playlist, onEdit }: PlaylistCardProps) {
   return (
     <article className="group flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-bg-surface transition-colors hover:border-bg-hover">
       <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_30%_25%,var(--bg-hover),var(--bg-elevated)_55%,var(--bg-base))]">
-        <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border-subtle bg-bg-elevated/80 font-mono text-xl font-semibold text-text-secondary">
-          {initial || <BookOpen className="h-6 w-6" aria-hidden="true" />}
-        </div>
+        {playlist.thumbnailVideoId ? (
+          <Link
+            to={`/watch/${playlist.thumbnailVideoId}`}
+            aria-label={`Open ${playlist.title}`}
+            className="group/cover absolute inset-0 block"
+          >
+            <img
+              src={`/api/stream/thumb/${playlist.thumbnailVideoId}`}
+              alt=""
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover/cover:scale-[1.03]"
+            />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/5 to-black/20" />
+          </Link>
+        ) : (
+          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border-subtle bg-bg-elevated/80 font-mono text-xl font-semibold text-text-secondary">
+            {initial || <BookOpen className="h-6 w-6" aria-hidden="true" />}
+          </div>
+        )}
 
         <div className="absolute left-2 top-2 flex items-center gap-1.5">
           {!playlist.isOnline && (
@@ -61,7 +78,16 @@ export function PlaylistCard({ playlist, onEdit }: PlaylistCardProps) {
             className="min-w-0 flex-1 text-sm font-semibold leading-snug text-text-primary line-clamp-2"
             title={playlist.title}
           >
-            {playlist.title}
+            {playlist.thumbnailVideoId ? (
+              <Link
+                to={`/watch/${playlist.thumbnailVideoId}`}
+                className="transition-colors hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+              >
+                {playlist.title}
+              </Link>
+            ) : (
+              playlist.title
+            )}
           </h3>
           <button
             type="button"

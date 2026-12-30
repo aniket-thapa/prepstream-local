@@ -17,6 +17,7 @@ export const DATA_DIR = process.env.DATA_DIR
   : path.join(REPO_ROOT, 'data');
 
 export const THUMB_DIR = path.join(DATA_DIR, 'cache', 'thumbnails');
+export const OPTIMIZED_DIR = path.join(DATA_DIR, 'cache', 'optimized');
 export const PUBLIC_DIR = path.join(SERVER_ROOT, 'public');
 
 export const VIDEO_EXTENSIONS = new Set([
@@ -46,4 +47,5 @@ export const IGNORED_DIRECTORY_NAMES = new Set([
 export function ensureDataDirs(): void {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(THUMB_DIR, { recursive: true });
+  fs.mkdirSync(OPTIMIZED_DIR, { recursive: true });
 }

@@ -1,9 +1,9 @@
 # PrepStream Local — Build Progress & Session Ledger
 
 ## Current Status
-- **Active Phase:** Phase 2 Complete — ready for Phase 3
-- **Last Completed Task:** Phase 2 sync engine, hash service, media pipeline, chokidar watcher, playlist APIs, and Courses & Playlists UI with edit modal and live TopBar sync indicator
-- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live HTTP smoke tests, watcher test, and Playwright E2E passed
+- **Active Phase:** Phase 3 Complete — ready for Phase 4
+- **Last Completed Task:** Phase 3 byte-range streaming, live ffmpeg transcode fallback, thumbnail/PDF serving, optimize-to-MP4 cache, CustomVideoPlayer (0.25x–4.0x, pitch-preserved, shortcuts, A-B loop, note ticks, auto-next), and Watch Page with Theater/PDF split/queue
+- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live HTTP 206/transcode/optimize checks and Playwright E2E passed with 0 console errors
 - **Blocking Issues:** None
 
 ## Phase Checklist
@@ -25,12 +25,12 @@
 - [x] Phase 2 verification passed (rename-preserves-ID test + natural sort test)
 
 ### Phase 3: Byte-Range Streaming & Custom YouTube Video Player
-- [ ] `streamRoutes.ts` (HTTP 206 byte-range, live `ffmpeg` transcode fallback, thumbnail & PDF inline serve)
-- [ ] `POST /api/videos/:id/optimize` background MP4 remux/transcode
-- [ ] `CustomVideoPlayer` (0.25x-4.0x speeds, `preservesPitch`, per-playlist speed memory)
-- [ ] Full YouTube keyboard shortcuts + center ripple feedback + A-B loop + timeline note ticks + auto-next overlay
-- [ ] Watch Page layout (Default 2-col, Theater Mode `T`, Side-by-Side PDF split mode)
-- [ ] Phase 3 verification passed (HTTP 206 curl check + 2x/3x/4x playback + clean stream teardown)
+- [x] `streamRoutes.ts` (HTTP 206 byte-range, live `ffmpeg` transcode fallback, thumbnail & PDF inline serve)
+- [x] `POST /api/videos/:id/optimize` background MP4 remux/transcode
+- [x] `CustomVideoPlayer` (0.25x-4.0x speeds, `preservesPitch`, per-playlist speed memory)
+- [x] Full YouTube keyboard shortcuts + center ripple feedback + A-B loop + timeline note ticks + auto-next overlay
+- [x] Watch Page layout (Default 2-col, Theater Mode `T`, Side-by-Side PDF split mode)
+- [x] Phase 3 verification passed (HTTP 206 curl check + 2x/3x/4x playback + clean stream teardown)
 
 ### Phase 4: History, Resume, LMS Features & Analytics
 - [ ] `/api/progress` + `/api/progress/beacon` (`sendBeacon`) + 92% auto-complete + manual toggle
@@ -65,6 +65,10 @@
 - `watcherService.ts` watches online root paths exactly (no globs), filters extensions in JS, uses `awaitWriteFinish: { stabilityThreshold: 2000, pollInterval: 500 }`, debounces per folder 1000ms, and refreshes watchers after folder CRUD/rescan/startup. `GET /api/folders/sync-status` returns `{ isScanning, totalFiles, processedFiles, pendingThumbnails, currentItem }`; the last scan counts remain visible while idle. `POST /api/folders` triggers background sync; `POST /api/folders/rescan` accepts optional `{ folderId }`.
 - Playlist APIs compute per-profile progress, completion percentage, remaining seconds, and speed-adjusted remaining seconds (`preferredSpeed` clamped 0.25–4 via PATCH). `GET /api/playlists` supports `examTag`, `subject`, `teacher`, `search`, `sort` (`recent|title|progress|remaining|videos`). `GET /api/playlists/:id` returns naturally sorted videos (with per-profile progress/noteCount) and documents.
 - Client `CoursesPage` uses server-side filter queries with option lists derived from all playlists, dark `PlaylistCard` with progress bar/remaining-time badge, `EditPlaylistModal` PATCH flow, and `useRescanFolders`; TopBar shows live `Syncing x/y` pill via `useSyncStatus`; `useSyncCompletionInvalidation` refreshes folders/playlists when a scan finishes. Settings has a Rescan All button; HomePage links to Courses.
+- Phase 3 optimized copies live in `data/cache/optimized/<videoId>-<hash16>.mp4` (`OPTIMIZED_DIR` created at boot). Prisma schema is unchanged, so cache presence is derived from disk; stream/video APIs prefer the optimized copy when present and player switches seamlessly to direct byte-range once optimization completes. Originals are never modified.
+- `GET /api/stream/video/:id` defaults to 2 MB chunks when end is omitted (`Range: bytes=start-`), rejects bad ranges with 416 + `Content-Range: bytes */size`, checks original file path against registered roots, and destroys read streams on `close`. Transcode runs `ffmpeg` with argument arrays to fragmented MP4 (`-c:v copy` when H.264 else libx264 ultrafast, AAC 128k) and kills the child on client disconnect. Thumb serves cached JPEG or dark SVG placeholder; docs serve inline with strict root path check.
+- Minimal `POST /api/notes` exists so the player's `N` quick-note shortcut works in Phase 3 (creates timestamped `BookmarkNote` with zod validation/tag enum); full Notes CRUD/Revision Hub remains Phase 4. `GET /api/videos/:id` returns metadata, active-profile progress, playlist context, naturally sorted next/prev IDs, notes, paired docs, and optimization state; `POST /api/videos/:id/optimize` returns 202 started, 200 already done, 503 ffmpeg missing.
+- Player speed memory loads from `Playlist.preferredSpeed` into `playerStore`, enforces `preservesPitch`/`webkitPreservesPitch`, debounces PATCH on change (300ms) and flushes pending speed on unmount. Resume seek uses `?t=` or existing progress; toast appears for starts > 1s. `POST /api/progress` / beacon / 92% completion are still Phase 4; player currently does not persist playback ticks.
 
 ## Session Log
 *(Append a new entry after every session using the format below)*
@@ -119,3 +123,26 @@
   - Cleanup: unregistered test folder, deleted `/tmp/opencode/prepstream-p2-test`, cleared test thumbnails, verified DB baseline 0 folders/playlists/videos/docs; test server stopped; port 3456 free.
 - **Known Notes:** Thumbnails exist on disk with `thumbnailPath = <videoId>.jpg`; serving them and PDFs arrives in Phase 3 (`/api/stream/thumb/:id`, `/api/stream/doc/:id`). Sync status retains last-scan totals while idle. Profile-specific progress uses the seeded `Default` profile via `X-Profile-Id` fallback.
 - **Next Action:** Start Phase 3 — `streamRoutes.ts` HTTP 206 byte-range streaming, live `ffmpeg` fragmented MP4 transcode fallback, thumbnail/PDF serving, optimize-to-MP4 job, and `CustomVideoPlayer` + Watch Page per `PRD.md`.
+
+### Session 3 — Phase 3 Byte-Range Streaming & Custom YouTube Video Player
+- **Date:** 2026-12-30
+- **Goal:** Execute only Phase 3 of `PRD.md`: HTTP 206 byte-range streaming, live ffmpeg transcode fallback, thumbnail/PDF serving, optimize-to-MP4, CustomVideoPlayer with speeds/shortcuts/A-B loop/note ticks/auto-next, and Watch Page with Theater and side-by-side PDF split.
+- **Files Created:**
+  - Server: `server/src/services/optimizeService.ts`, `server/src/routes/{streamRoutes,videoRoutes,noteRoutes}.ts`
+  - Client: `client/src/store/playerStore.ts`, `client/src/utils/noteTags.ts`, `client/src/components/player/{CustomVideoPlayer,SpeedMenu,ShortcutsModal,ABLoopBar}.tsx`, `client/src/components/notes/QuickNotePopover.tsx`, `client/src/components/playlist/{VideoRow,PlaylistQueuePanel}.tsx`, `client/src/pages/WatchPage.tsx`
+- **Files Modified:**
+  - Server: `server/src/config/env.ts` (`OPTIMIZED_DIR`), `server/src/index.ts` (mount routers)
+  - Client: `client/src/App.tsx` (`/watch/:videoId`), `client/src/api/{types,hooks}.ts`, `client/src/utils/format.ts`, `client/src/components/layout/MainShell.tsx` (full-width watch), `client/src/components/playlist/PlaylistCard.tsx` (thumbnails + watch links), `client/src/styles/index.css` (ripple keyframes)
+- **Verification:**
+  - `npm run typecheck` — server + client 0 errors; `npm run build` — Vite client -> `server/public`, `tsc` server -> `server/dist`, passed.
+  - Built server fixture `/tmp/opencode/prepstream-p3-test` (mp4 h264/aac, mkv h264/aac, nested PDF/TXT): sync -> playlist with 2 videos (mkv `isBrowserCompatible=false`) and 2 docs; JPEG thumbnail generated.
+  - `GET /api/stream/video/:id`: full GET 200 + `Accept-Ranges: bytes` + `Content-Length`; `Range: bytes=0-99` -> 206 `Content-Range: bytes 0-99/265059`, length 100, exact bytes; suffix `bytes=-50` exact; `Range: bytes=999999999-` -> 416 `Content-Range: bytes */265059`; missing id 404; server reads with `fs.createReadStream` and destroys on close.
+  - `GET /api/stream/transcode/:id?start=0` on mkv -> 200 `video/mp4`, chunked, ftyp iso5 output 317,680 bytes; curl hard disconnect (`--max-time 3`) left no ffmpeg child process for the video and server healthy afterward.
+  - `GET /api/stream/thumb/:id` -> 200 `image/jpeg` with JPEG magic bytes; removing cached thumb -> 200 `image/svg+xml` dark placeholder. `GET /api/stream/doc/:id` -> 200 `Content-Disposition: inline` with correct PDF/TXT content types and content.
+  - `GET /api/videos/:id` returned metadata, progress, playlist/root context, next/prev IDs, notes, docs, optimization state; initialized 404s for missing video/doc/playlist.
+  - `POST /api/videos/:id/optimize` on mkv -> 202 running -> polled to done; optimized range stream 206 `video/mp4` `bytes 0-99/319713`; repeat optimize -> 200 done `started:false`; original files untouched.
+  - `POST /api/notes` quick note created (201), appeared in video detail notes/noteCount and timeline tick; invalid note 400.
+  - Playwright E2E (Chromium headless, built SPA): Courses card showed thumbnail and linked to `/watch/:videoId`; Watch page loaded direct source with no native video controls; playback advanced; speed presets/menus changed to 2x, 3x, 4x and persisted `preferredSpeed` via API; `Shift+.` and `]` fine-tuned to 1.6x with `preservesPitch=true`/`webkitPreservesPitch=true`; `?` shortcuts modal opened/closed; `N` opened quick note prefilled time and saved (note appeared + timeline tick); A-B loop set/looped back and Esc cleared; `5`/arrows/J/L/M/volume keys worked; auto-next 5s overlay appeared and navigated to next lecture; resume `?t=3` seeked to 3s with `Resumed from 00:03` + Start Over toast; Theater `T` expanded player width/height + 78vh cap; fullscreen and PiP entered/exited; side-by-side PDF split rendered iframe and document switch + new-tab link; queue search filtered/found empty state; transcode fallback source `/api/stream/transcode/:id?start=0.000` played with incompatible banner, Optimize to MP4 button switched to `/api/stream/video/:id` and removed banner; fresh session had 0 console errors and 0 external resource requests.
+  - Cleanup: unregistered test folder (cascade), deleted `/tmp/opencode/prepstream-p3-test` + temp files, cleared test thumbnails/optimized cache, verified DB baseline 1 profile, 0 folders/playlists/videos/docs/notes/progress/history, 1 system Watch Later; WAL/busy_timeout/foreign_keys intact; test server stopped; port 3456 free.
+- **Known Notes:** Progress saving (`POST /api/progress`, beacon, 92% auto-complete), History page, full Notes CRUD/Revision Hub, Custom Virtual Playlists, Command Palette, and Analytics remain Phase 4. Minimal `POST /api/notes` only supports player quick notes.
+- **Next Action:** Start Phase 4 — progress/beacon + auto-complete, Home Continue Watching hero, History page, dynamic remaining time, notes/Revision Hub, custom virtual playlists, Ctrl+K palette, and Analytics per `PRD.md`.

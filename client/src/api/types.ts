@@ -150,3 +150,83 @@ export interface RescanResponse {
   folderId: string | null;
   status: SyncStatus;
 }
+
+export type NoteTag = 'FORMULA' | 'DOUBT' | 'REVISION' | 'PYQ' | 'TRICK';
+
+export interface BookmarkNoteDto {
+  id: string;
+  videoId: string;
+  timestampSec: number;
+  title: string;
+  content: string;
+  tag: NoteTag | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OptimizationStatus = 'idle' | 'running' | 'done' | 'error';
+
+export interface VideoDetailPlaylist {
+  id: string;
+  rootFolderId: string;
+  rootFolderName: string;
+  title: string;
+  folderPath: string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  preferredSpeed: number;
+  isPinned: boolean;
+  isOnline: boolean;
+  videoCount: number;
+  documentCount: number;
+}
+
+export interface VideoDetail {
+  id: string;
+  playlistId: string;
+  title: string;
+  fileName: string;
+  fileSizeBytes: number;
+  durationSec: number;
+  width: number | null;
+  height: number | null;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  containerFormat: string | null;
+  isBrowserCompatible: boolean;
+  hasOptimizedCopy: boolean;
+  optimizationStatus: OptimizationStatus;
+  optimizationError: string | null;
+  thumbnailPath: string | null;
+  sortOrder: number;
+  isMissing: boolean;
+  createdAt: string;
+  updatedAt: string;
+  progress: PlaylistVideoProgress | null;
+  noteCount: number;
+  notes: BookmarkNoteDto[];
+  playlist: VideoDetailPlaylist;
+  documents: StudyDocumentDto[];
+  nextVideoId: string | null;
+  prevVideoId: string | null;
+}
+
+export interface OptimizeVideoResponse {
+  videoId: string;
+  status: OptimizationStatus;
+  started: boolean;
+  optimization: {
+    status: OptimizationStatus;
+    error: string | null;
+    hasOptimizedCopy: boolean;
+  };
+}
+
+export interface CreateNotePayload {
+  videoId: string;
+  timestampSec: number;
+  title: string;
+  content: string;
+  tag: NoteTag;
+}

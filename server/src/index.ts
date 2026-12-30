@@ -8,7 +8,10 @@ import { seedDefaultProfile } from './db/seed.js';
 import { folderRouter } from './routes/folderRoutes.js';
 import { fsRouter } from './routes/fsRoutes.js';
 import { healthRouter } from './routes/healthRoutes.js';
+import { noteRouter } from './routes/noteRoutes.js';
 import { playlistRouter } from './routes/playlistRoutes.js';
+import { streamRouter } from './routes/streamRoutes.js';
+import { videoRouter } from './routes/videoRoutes.js';
 import { initMediaTools } from './services/mediaService.js';
 import { triggerSync } from './services/syncService.js';
 import { closeWatchers, refreshWatchers } from './services/watcherService.js';
@@ -22,6 +25,9 @@ app.use('/api', healthRouter);
 app.use('/api', fsRouter);
 app.use('/api', folderRouter);
 app.use('/api', playlistRouter);
+app.use('/api', streamRouter);
+app.use('/api', videoRouter);
+app.use('/api', noteRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found' });

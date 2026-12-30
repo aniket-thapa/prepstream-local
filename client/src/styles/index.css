@@ -89,3 +89,22 @@ a,
 input {
   -webkit-tap-highlight-color: transparent;
 }
+
+@keyframes player-ripple {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+}
+
+.player-ripple {
+  animation: player-ripple 650ms ease-out forwards;
+}
+
+input[type='range'] {
+  cursor: pointer;
+}

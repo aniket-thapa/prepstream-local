@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useUiStore } from '../../store/uiStore';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -9,6 +10,8 @@ interface MainShellProps {
 
 export function MainShell({ children }: MainShellProps) {
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
+  const location = useLocation();
+  const isWatchPage = location.pathname.startsWith('/watch/');
 
   return (
     <div className="min-h-screen bg-bg-base text-text-primary">
@@ -19,7 +22,13 @@ export function MainShell({ children }: MainShellProps) {
           collapsed ? 'md:pl-[68px]' : 'md:pl-[220px]'
         }`}
       >
-        <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+        <div
+          className={
+            isWatchPage
+              ? 'w-full px-4 py-5 sm:px-6'
+              : 'mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8'
+          }
+        >
           {children}
         </div>
       </main>
