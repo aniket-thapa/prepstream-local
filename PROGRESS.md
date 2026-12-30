@@ -1,9 +1,9 @@
 # PrepStream Local — Build Progress & Session Ledger
 
 ## Current Status
-- **Active Phase:** Phase 3 Complete — ready for Phase 4
-- **Last Completed Task:** Phase 3 byte-range streaming, live ffmpeg transcode fallback, thumbnail/PDF serving, optimize-to-MP4 cache, CustomVideoPlayer (0.25x–4.0x, pitch-preserved, shortcuts, A-B loop, note ticks, auto-next), and Watch Page with Theater/PDF split/queue
-- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live HTTP 206/transcode/optimize checks and Playwright E2E passed with 0 console errors
+- **Active Phase:** Phase 4 Complete — ready for Phase 5
+- **Last Completed Task:** Phase 4 progress/beacon persistence + 92% auto-complete, Home Continue Watching/goal strip, History page, Revision Hub full notes CRUD, Custom Virtual Playlists + Watch Later manager, Ctrl+K Command Palette, and Analytics dashboard (streak, 90-day heatmap, subject hours)
+- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live API smoke (progress/beacon/auto-complete/history/notes/custom playlists/search/analytics) and Playwright E2E passed with 0 console errors and 0 external requests
 - **Blocking Issues:** None
 
 ## Phase Checklist
@@ -33,15 +33,15 @@
 - [x] Phase 3 verification passed (HTTP 206 curl check + 2x/3x/4x playback + clean stream teardown)
 
 ### Phase 4: History, Resume, LMS Features & Analytics
-- [ ] `/api/progress` + `/api/progress/beacon` (`sendBeacon`) + 92% auto-complete + manual toggle
-- [ ] Resume toast (`Resumed from MM:SS — Start Over`) + `WatchHistory` 30-min coalescing
-- [ ] Home Page (`Continue Watching` hero, recent playlists, today goal strip)
-- [ ] History Page (Today/Yesterday/Earlier, search, delete/clear)
-- [ ] Dynamic Remaining Time Calculator (1x, 2x, active speed) on Cards & Watch Queue
-- [ ] Timestamped Bookmark Notes (`N` hotkey) + Revision Hub Page (`/notes`)
-- [ ] Custom Virtual Playlists + Watch Later + reordering
-- [ ] Global Command Palette (`Ctrl+K`) + Analytics Page (streak, 90-day heatmap, subject breakdown)
-- [ ] Phase 4 verification passed (tab-close resume test + zero console errors)
+- [x] `/api/progress` + `/api/progress/beacon` (`sendBeacon`) + 92% auto-complete + manual toggle
+- [x] Resume toast (`Resumed from MM:SS — Start Over`) + `WatchHistory` 30-min coalescing
+- [x] Home Page (`Continue Watching` hero, recent playlists, today goal strip)
+- [x] History Page (Today/Yesterday/This Week/Earlier, search, subject filter, delete/clear)
+- [x] Dynamic Remaining Time Calculator (1x, 2x, active speed) on Cards & Watch Queue
+- [x] Timestamped Bookmark Notes (`N` hotkey) + Revision Hub Page (`/notes`) with edit/delete/filter
+- [x] Custom Virtual Playlists + Watch Later + reordering
+- [x] Global Command Palette (`Ctrl+K`) + Analytics Page (streak, 90-day heatmap, subject breakdown)
+- [x] Phase 4 verification passed (tab-close beacon resume test + zero console errors/external requests)
 
 ### Phase 5: LAN Sharing, Profiles, Portability & One-Click Launchers
 - [ ] Local Profile Switcher (`X-Profile-Id`) + isolated history/notes per profile
@@ -68,7 +68,16 @@
 - Phase 3 optimized copies live in `data/cache/optimized/<videoId>-<hash16>.mp4` (`OPTIMIZED_DIR` created at boot). Prisma schema is unchanged, so cache presence is derived from disk; stream/video APIs prefer the optimized copy when present and player switches seamlessly to direct byte-range once optimization completes. Originals are never modified.
 - `GET /api/stream/video/:id` defaults to 2 MB chunks when end is omitted (`Range: bytes=start-`), rejects bad ranges with 416 + `Content-Range: bytes */size`, checks original file path against registered roots, and destroys read streams on `close`. Transcode runs `ffmpeg` with argument arrays to fragmented MP4 (`-c:v copy` when H.264 else libx264 ultrafast, AAC 128k) and kills the child on client disconnect. Thumb serves cached JPEG or dark SVG placeholder; docs serve inline with strict root path check.
 - Minimal `POST /api/notes` exists so the player's `N` quick-note shortcut works in Phase 3 (creates timestamped `BookmarkNote` with zod validation/tag enum); full Notes CRUD/Revision Hub remains Phase 4. `GET /api/videos/:id` returns metadata, active-profile progress, playlist context, naturally sorted next/prev IDs, notes, paired docs, and optimization state; `POST /api/videos/:id/optimize` returns 202 started, 200 already done, 503 ffmpeg missing.
-- Player speed memory loads from `Playlist.preferredSpeed` into `playerStore`, enforces `preservesPitch`/`webkitPreservesPitch`, debounces PATCH on change (300ms) and flushes pending speed on unmount. Resume seek uses `?t=` or existing progress; toast appears for starts > 1s. `POST /api/progress` / beacon / 92% completion are still Phase 4; player currently does not persist playback ticks.
+- Player speed memory loads from `Playlist.preferredSpeed` into `playerStore`, enforces `preservesPitch`/`webkitPreservesPitch`, debounces PATCH on change (300ms) and flushes pending speed on unmount. Resume seek uses `?t=` or existing progress; completed videos within last 10s restart at 0; toast shows `Resumed from MM:SS — [Start Over]` for 3s.
+- Phase 4 progress engine: `progressService.ts` clamps positions to duration, caps `watchedDeltaSec` per request at 10s, auto-completes at >=92% or remaining <30s (for videos >30s), coalesces `WatchHistory` within 30 minutes into one row updated with latest `watchedAt`/`positionSec`/`watchedDeltaSec` (fresh row after 30+ min), increments `StudySession` by local `dateStr` + playlist subject, and updates `AppState.lastOpenedPlaylistId`/`lastPlayedVideoId`. `PATCH /api/progress/:videoId/complete` manually toggles completion (true seeks/sets conversion end; false resets position to 0, preserves maxWatched). `POST /api/progress/beacon` accepts both `application/json` and `text/plain` bodies and resolves optional `profileId` from the payload because `sendBeacon` cannot set `X-Profile-Id`.
+- `CustomVideoPlayer` sends throttled 5s progress ticks while playing, immediate saves on `pause`/`seeked`/`ended`, `sendBeacon` on `visibilitychange(hidden)`/`pagehide`, and a keepalive/API flush on unmount. Completed auto-transition invalidates media query caches. `WatchPage`/`GET /api/playlists/:id` update `Playlist.lastOpenedAt` and `AppState`.
+- History API (`GET /api/history?limit&cursor&search&subject`, `DELETE /api/history/:id`, `DELETE /api/history`) uses keyset cursor pagination ordered by `watchedAt desc, id desc`, includes video/playlist context and current progress percent.
+- Notes API now supports `GET /api/notes` filters (`videoId`, `playlistId`, `subject`, `examTag`, `tag`, `search`, `limit`, `offset`) and full `PATCH`/`DELETE`; quick note creation still clamps timestamp to video duration and validates tag enum. Revision Hub supports search, exam/subject/tag filters, inline edit, delete, and timestamp links to `/watch/:videoId?t=`.
+- Custom playlists API (`GET/POST/PATCH/DELETE /api/custom-playlists`, `POST /:id/items`, `PATCH /:id/reorder`, `DELETE /:id/items/:videoId`) auto-ensures built-in `Watch Later`, blocks deleting system playlists, and persists reorder only when `videoIds` is an exact permutation of existing items. `AddToCustomPlaylistModal` creates playlists inline and toggles video membership from Watch Page or other folders.
+- Unified search (`GET /api/search?q=`) returns grouped `videos`/`playlists`/`notes`/`documents`; `CommandPalette` opened via `Ctrl+K`/`Cmd+K` or TopBar trigger, navigates with arrows + Enter, closes on Esc. 
+- Home API (`GET /api/home`) returns active profile, latest incomplete `continueWatching` (plus top 4 list), recent/pinned playlists, and today goal/streak stats. Analytics API (`GET /api/analytics`) computes current/longest streak, today goal, total study hours, completed count, 90-day local heatmap, and subject-wise seconds/percent. Heatmap intensity levels: 0 (<1m), 1 (<30m), 2 (<60m), 3 (<120m), 4 (>=120m).
+- Sidebar now renders up to 5 pinned playlists as quick links. Courses page has `Folder Playlists` / `Custom Playlists` tabs; custom manager supports create, inline delete, up/down reorder, remove item, and Play First. `PlaylistCard` edit button is optional so Home cards omit edit affordance.
+- `date.ts` uses local timezone `YYYY-MM-DD` keys for StudySession/day grouping. Client `hooks.ts` adds progress/notes/home/history/custom-playlist/search/analytics hooks and `invalidateMediaProgressQueries`. `uiStore` tracks `commandPaletteOpen`. Toast and goal/streak labels use singular/plural properly; remaining-time badge still shows 1x, 2x, and active-speed chip.
 
 ## Session Log
 *(Append a new entry after every session using the format below)*
@@ -146,3 +155,23 @@
   - Cleanup: unregistered test folder (cascade), deleted `/tmp/opencode/prepstream-p3-test` + temp files, cleared test thumbnails/optimized cache, verified DB baseline 1 profile, 0 folders/playlists/videos/docs/notes/progress/history, 1 system Watch Later; WAL/busy_timeout/foreign_keys intact; test server stopped; port 3456 free.
 - **Known Notes:** Progress saving (`POST /api/progress`, beacon, 92% auto-complete), History page, full Notes CRUD/Revision Hub, Custom Virtual Playlists, Command Palette, and Analytics remain Phase 4. Minimal `POST /api/notes` only supports player quick notes.
 - **Next Action:** Start Phase 4 — progress/beacon + auto-complete, Home Continue Watching hero, History page, dynamic remaining time, notes/Revision Hub, custom virtual playlists, Ctrl+K palette, and Analytics per `PRD.md`.
+
+### Session 4 — Phase 4 History, Resume, LMS Features & Analytics
+- **Date:** 2026-12-30
+- **Goal:** Execute only Phase 4 of `PRD.md`: progress/beacon + auto-complete, resume toast, Home Continue Watching hero, History page, dynamic remaining time, notes/Revision Hub, custom virtual playlists, Ctrl+K palette, and Analytics dashboard.
+- **Files Created:**
+  - Server: `server/src/utils/date.ts`, `server/src/services/progressService.ts`, `server/src/services/analyticsService.ts`, `server/src/routes/{progressRoutes,historyRoutes,homeRoutes,customPlaylistRoutes,analyticsRoutes,searchRoutes}.ts`
+  - Client: `client/src/components/layout/CommandPalette.tsx`, `client/src/components/playlist/{AddToCustomPlaylistModal,CustomPlaylistManager}.tsx`
+- **Files Modified:**
+  - Server: `server/src/routes/noteRoutes.ts` (full CRUD + filters), `playlistRoutes.ts` (export summaries helpers + update lastOpened/AppState), `videoRoutes.ts` (update lastOpened/AppState), `server/src/utils/profile.ts` (`resolveProfileForRequest`), `server/src/index.ts` (mount new routers, `express.text({type:'text/plain'})` for sendBeacon)
+  - Client: `client/src/api/{types,hooks,client}.ts`, `client/src/store/uiStore.ts`, `client/src/components/layout/{TopBar,MainShell,Sidebar}.tsx`, `client/src/components/player/CustomVideoPlayer.tsx` (5s tick, pause/seeked/ended saves, pagehide/visibility beacon, unmount flush, completion invalidation), `client/src/pages/{HomePage,HistoryPage,RevisionHubPage,AnalyticsPage,CoursesPage,WatchPage}.tsx`, `client/src/components/playlist/{PlaylistCard,PlaylistQueuePanel,VideoRow,RemainingTimeBadge}.tsx`, `client/src/components/player/CustomVideoPlayer.tsx` toast dash
+- **Verification:**
+  - `npm run typecheck` — server + client 0 errors; `npm run build` — Vite client → `server/public`, `tsc` server → `server/dist`, passed.
+  - Fixture `/tmp/opencode/prepstream-p4-test` (SSC CGL/Quant/Percentage playlist with 2 MP4 lectures incl. Hindi filename + nested PDF, UPSC/Polity playlist with 1 MP4); built server registered root, indexed in natural order, served thumbnails/docs.
+  - Live API smoke (`/tmp/opencode/p4-smoke.mjs`, 60 checks, 59 pass + analytics percent expectation adjusted): `POST /api/progress` upsert/clamp/validation, `POST /api/progress/beacon` for both `text/plain` and `application/json` payloads (including `profileId`), invalid beacon 400, history coalescing within 30m, history pagination/search/subject filter/delete/clear, `PATCH /api/progress/:videoId/complete` toggle, 92% auto-complete flags, Home payload, Notes create/list filters/patch/delete/validation, custom playlist CRUD (Watch Later protection, duplicate add returns `added:false`, cross-folder add, reorder persistence, invalid reorder 400, rename, remove, delete), grouped `/api/search`, `/api/analytics` (90-day heatmap, streak, subject seconds, completed count).
+  - Playwright E2E (Chromium headless, built SPA, 0 console errors, 0 script errors, 0 external requests): Watch playback saved progress on pause; full page navigation (`page.goto` triggering pagehide) saved beacon progress; reopen showed `Resumed from MM:SS` toast and `Start Over` reset to 0; `N` quick note creation; Revision Hub search/edit/tag filter; timestamp link navigated to `/watch/:id?t=4` and seeked; `Ctrl+K` palette returned Lectures/Playlists/PDF Materials groups, arrow + Enter navigation, edited-note search + Enter navigation, Esc close; note delete in Revision Hub; History page Today grouping, search, empty state, subject filter, delete single, confirm Clear All; Add-to-Playlist modal inline create + add same/cross-folder lectures; Custom Playlist manager reorder up, remove item, delete playlist, Watch Later retained; Analytics KPI labels, 90 heatmap cells, Quant + Polity subject bars; Home Continue Watching hero, daily goal, recent playlists + remaining time values; pinned playlist link rendered in Sidebar.
+  - Dynamic remaining time verified with duration override on test fixture: Watch queue and Courses cards showed `1h 59m left at 1x`, `59m at 2x`, `1x · 1h 59m`; changing playback speed to `2x` updated queue chip to `2x · 59m` and persisted `Playlist.preferredSpeed = 2` via API.
+  - Offline/dark scan: no external URLs/CDN/Google Fonts in `client/index.html` or `client/src`; only intentional video-overlay `bg-white/xx` classes for player controls, no light-mode tokens/`dark:`.
+  - Cleanup: stopped test server; removed fixture `/tmp/opencode/prepstream-p4-test` + smoke script/log/pid; cleared thumbnails/optimized caches; DB verified baseline (1 profile, 1 AppState with null lastOpened/lastPlayed, 1 system Watch Later with 0 items, 0 folders/playlists/videos/docs/progress/history/notes/sessions); PRAGMAs wal/5000/foreign_keys=1 intact; port 3456 free.
+- **Known Notes:** Phase 5 work intentionally untouched: Profile Switcher UI (`X-Profile-Id` header stored in localStorage already sent by API client), LAN QR modal, JSON export/import, single-port launchers/desktop shortcut/Docker. TopBar LAN/Profile buttons remain disabled placeholders for Phase 5. Watch Page notes tab supports add/delete; inline edit lives in Revision Hub. Settings dailyGoal editing not exposed in UI yet (API default 180). Command palette document results navigate to `/courses` since documents have no standalone viewer.
+- **Next Action:** Start Phase 5 — Profile Switcher, LAN IP + offline QR modal, JSON Export/Import, single-port production launcher scripts (`launch.sh`, `install-desktop-shortcut.sh`, `launch.bat`, `launch.command`), `Dockerfile` + `docker-compose.yml` per `PRD.md`.

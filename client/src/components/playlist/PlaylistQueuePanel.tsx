@@ -1,6 +1,7 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ListVideo, Search, X } from 'lucide-react';
-import type { PlaylistDetail } from '../../api/types';
+import { useToggleComplete } from '../../api/hooks';
+import type { PlaylistDetail, PlaylistVideo } from '../../api/types';
 import { formatSpeed } from '../../utils/format';
 import { RemainingTimeBadge } from './RemainingTimeBadge';
 import { VideoRow } from './VideoRow';
@@ -20,8 +21,19 @@ export function PlaylistQueuePanel({
   const deferredSearch = useDeferredValue(search);
   const listRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLDivElement>(null);
+  const toggleComplete = useToggleComplete();
 
   const videos = playlist.videos;
+
+  const handleToggleComplete = useCallback(
+    (video: PlaylistVideo) => {
+      toggleComplete.mutate({
+        videoId: video.id,
+        isCompleted: !video.progress?.isCompleted,
+      });
+    },
+    [toggleComplete],
+  );
 
   const completedCount = useMemo(
     () => videos.filter((video) => video.progress?.isCompleted).length,
@@ -165,7 +177,15 @@ export function PlaylistQueuePanel({
               key={video.id}
               ref={video.id === currentVideoId ? activeRowRef : undefined}
             >
-              <VideoRow video={video} isActive={video.id === currentVideoId} />
+              <VideoRow
+                video={video}
+                isActive={video.id === currentVideoId}
+                onToggleComplete={handleToggleComplete}
+                completing={
+                  toggleComplete.isPending &&
+                  toggleComplete.variables?.videoId === video.id
+                }
+              />
             </div>
           ))
         )}

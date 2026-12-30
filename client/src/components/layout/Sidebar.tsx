@@ -9,7 +9,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
+import { usePlaylists } from '../../api/hooks';
 import { useUiStore } from '../../store/uiStore';
 
 interface NavItem {
@@ -34,6 +35,11 @@ interface SidebarContentProps {
 }
 
 function SidebarContent({ collapsed, onNavigate }: SidebarContentProps) {
+  const playlistsQuery = usePlaylists({ sort: 'recent' });
+  const pinned = (playlistsQuery.data ?? [])
+    .filter((playlist) => playlist.isPinned)
+    .slice(0, 5);
+
   return (
     <div className="flex h-full flex-col">
       <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3" aria-label="Primary">
@@ -65,17 +71,46 @@ function SidebarContent({ collapsed, onNavigate }: SidebarContentProps) {
 
       <div className="border-t border-border-subtle px-2 py-3">
         {collapsed ? (
-          <div className="flex justify-center py-2 text-text-muted" title="Pinned playlists">
+          <div
+            className="flex flex-col items-center gap-1 py-2 text-text-muted"
+            title={pinned.length > 0 ? journeyTitle(pinned) : 'Pinned playlists'}
+          >
             <Bookmark className="h-4 w-4" aria-hidden="true" />
+            {pinned.length > 0 && (
+              <span className="font-mono text-[10px] tabular-nums text-text-secondary">
+                {pinned.length}
+              </span>
+            )}
           </div>
         ) : (
           <div>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
               Pinned Playlists
             </p>
-            <p className="px-3 pt-2 text-xs leading-relaxed text-text-muted">
-              Pin a playlist to keep it here for quick access.
-            </p>
+            {pinned.length === 0 ? (
+              <p className="px-3 pt-2 text-xs leading-relaxed text-text-muted">
+                Pin a playlist to keep it here for quick access.
+              </p>
+            ) : (
+              <div className="mt-2 space-y-0.5">
+                {pinned.map((playlist) => (
+                  <Link
+                    key={playlist.id}
+                    to={
+                      playlist.thumbnailVideoId
+                        ? `/watch/${playlist.thumbnailVideoId}`
+                        : '/courses'
+                    }
+                    onClick={onNavigate}
+                    title={playlist.title}
+                    className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+                  >
+                    <Bookmark className="h-3 w-3 shrink-0 text-accent-primary" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{playlist.title}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {!collapsed && (
@@ -84,6 +119,10 @@ function SidebarContent({ collapsed, onNavigate }: SidebarContentProps) {
       </div>
     </div>
   );
+}
+
+function journeyTitle(pinned: Array<{ title: string }>): string {
+  return `Pinned: ${pinned.map((item) => item.title).join(', ')}`;
 }
 
 export function Sidebar() {

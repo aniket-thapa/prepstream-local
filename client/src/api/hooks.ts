@@ -1,19 +1,34 @@
 import { useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { api } from './client';
 import type {
   AddFolderPayload,
+  AnalyticsResponse,
   BookmarkNoteDto,
   BrowseResponse,
   CreateNotePayload,
+  CustomPlaylistDto,
   HealthResponse,
+  HistoryResponse,
+  HomeResponse,
+  NoteWithContext,
+  NotesFilters,
   OptimizeVideoResponse,
   PlaylistDetail,
   PlaylistFilters,
   PlaylistSummary,
   RescanResponse,
   RootFolder,
+  SearchResponse,
   SyncStatus,
+  ToggleCompleteResponse,
+  UpdateNotePayload,
   UpdatePlaylistPayload,
   VideoDetail,
 } from './types';
@@ -54,6 +69,7 @@ export function useSyncCompletionInvalidation() {
     if (wasScanning.current && !isScanning) {
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
       void queryClient.invalidateQueries({ queryKey: ['health'] });
     }
     wasScanning.current = isScanning;
@@ -85,6 +101,7 @@ export function useDeleteFolder() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
   });
 }
@@ -141,6 +158,7 @@ export function useUpdatePlaylist() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
       void queryClient.invalidateQueries({ queryKey: ['playlist', variables.id] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
   });
 }
@@ -178,8 +196,255 @@ export function useCreateNote() {
       void queryClient.invalidateQueries({ queryKey: ['video', payload.videoId] });
       void queryClient.invalidateQueries({ queryKey: ['playlist'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['notes'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
   });
+}
+
+function buildNotesQuery(filters: NotesFilters): string {
+  const params = new URLSearchParams();
+  if (filters.videoId) params.set('videoId', filters.videoId);
+  if (filters.playlistId) params.set('playlistId', filters.playlistId);
+  if (filters.subject) params.set('subject', filters.subject);
+  if (filters.examTag) params.set('examTag', filters.examTag);
+  if (filters.tag) params.set('tag', filters.tag);
+  if (filters.search) params.set('search', filters.search);
+  if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+  if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export function useNotes(filters: NotesFilters = {}) {
+  const query = buildNotesQuery(filters);
+  return useQuery({
+    queryKey: ['notes', query],
+    queryFn: () => api.get<NoteWithContext[]>(`/api/notes${query}`),
+  });
+}
+
+export function useUpdateNote() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; payload: UpdateNotePayload }) =>
+      api.patch<NoteWithContext>(`/api/notes/${encodeURIComponent(input.id)}`, input.payload),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['notes'] });
+      void queryClient.invalidateQueries({ queryKey: ['video', data.videoId] });
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
+    },
+  });
+}
+
+export function useDeleteNote() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (noteId: string) =>
+      api.delete<{ success: boolean; id: string; videoId: string }>(
+        `/api/notes/${encodeURIComponent(noteId)}`,
+      ),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['notes'] });
+      void queryClient.invalidateQueries({ queryKey: ['video', data.videoId] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
+    },
+  });
+}
+
+export function useToggleComplete() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { videoId: string; isCompleted?: boolean }) =>
+      api.patch<ToggleCompleteResponse>(
+        `/api/progress/${encodeURIComponent(input.videoId)}/complete`,
+        input.isCompleted === undefined ? {} : { isCompleted: input.isCompleted },
+      ),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['video', variables.videoId] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useHome() {
+  return useQuery({
+    queryKey: ['home'],
+    queryFn: () => api.get<HomeResponse>('/api/home'),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useHistory(search: string, subject: string) {
+  return useInfiniteQuery({
+    queryKey: ['history', search, subject],
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      params.set('limit', '20');
+      if (pageParam) params.set('cursor', pageParam);
+      if (search.trim()) params.set('search', search.trim());
+      if (subject) params.set('subject', subject);
+      return api.get<HistoryResponse>(`/api/history?${params.toString()}`);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+  });
+}
+
+export function useDeleteHistoryItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (historyId: string) =>
+      api.delete<{ success: boolean; id: string }>(
+        `/api/history/${encodeURIComponent(historyId)}`,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
+    },
+  });
+}
+
+export function useClearHistory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.delete<{ success: boolean; deleted: number }>('/api/history'),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
+    },
+  });
+}
+
+export function useCustomPlaylists() {
+  return useQuery({
+    queryKey: ['custom-playlists'],
+    queryFn: () => api.get<CustomPlaylistDto[]>('/api/custom-playlists'),
+  });
+}
+
+export function useCreateCustomPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { title: string; description?: string }) =>
+      api.post<CustomPlaylistDto>('/api/custom-playlists', payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useUpdateCustomPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      id: string;
+      payload: { title?: string; description?: string };
+    }) =>
+      api.patch<CustomPlaylistDto>(
+        `/api/custom-playlists/${encodeURIComponent(input.id)}`,
+        input.payload,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useDeleteCustomPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (playlistId: string) =>
+      api.delete<{ success: boolean; id: string }>(
+        `/api/custom-playlists/${encodeURIComponent(playlistId)}`,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useAddToCustomPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { playlistId: string; videoId: string }) =>
+      api.post<{ added: boolean; itemId: string; playlistId: string }>(
+        `/api/custom-playlists/${encodeURIComponent(input.playlistId)}/items`,
+        { videoId: input.videoId },
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useRemoveFromCustomPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { playlistId: string; videoId: string }) =>
+      api.delete<{ success: boolean }>(
+        `/api/custom-playlists/${encodeURIComponent(input.playlistId)}/items/${encodeURIComponent(input.videoId)}`,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useReorderCustomPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { playlistId: string; videoIds: string[] }) =>
+      api.patch<CustomPlaylistDto>(
+        `/api/custom-playlists/${encodeURIComponent(input.playlistId)}/reorder`,
+        { videoIds: input.videoIds },
+      ),
+    onSuccess: (data) => {
+      queryClient.setQueryData<CustomPlaylistDto[]>(['custom-playlists'], (previous) => {
+        if (!previous) return previous;
+        return previous.map((playlist) => (playlist.id === data.id ? data : playlist));
+      });
+      void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
+    },
+  });
+}
+
+export function useAnalytics() {
+  return useQuery({
+    queryKey: ['analytics'],
+    queryFn: () => api.get<AnalyticsResponse>('/api/analytics'),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSearch(query: string) {
+  const trimmed = query.trim();
+  return useQuery({
+    queryKey: ['search', trimmed],
+    queryFn: () =>
+      api.get<SearchResponse>(`/api/search?q=${encodeURIComponent(trimmed)}`),
+    enabled: trimmed.length > 0,
+    staleTime: 5_000,
+  });
+}
+
+export function invalidateMediaProgressQueries(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['video'] });
+  void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+  void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+  void queryClient.invalidateQueries({ queryKey: ['home'] });
+  void queryClient.invalidateQueries({ queryKey: ['history'] });
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+  void queryClient.invalidateQueries({ queryKey: ['custom-playlists'] });
 }
 
 export function useBrowse(path: string | null, enabled: boolean) {

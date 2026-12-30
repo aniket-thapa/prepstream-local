@@ -7,6 +7,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   FastForward,
@@ -27,7 +28,9 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { VideoDetail } from '../../api/types';
+import { api, getStoredProfileId } from '../../api/client';
+import { invalidateMediaProgressQueries } from '../../api/hooks';
+import type { ProgressResponse, VideoDetail } from '../../api/types';
 import { usePlayerStore } from '../../store/playerStore';
 import { formatSpeed, formatTime } from '../../utils/format';
 import { ABLoopBar } from './ABLoopBar';
@@ -271,6 +274,13 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     const shouldPlayAfterLoadRef = useRef(Boolean(autoPlay));
     const initialLoadHandledRef = useRef(false);
     const unmountedRef = useRef(false);
+    const queryClient = useQueryClient();
+    const hasLoadedRef = useRef(false);
+    const lastKnownTimeRef = useRef(Math.max(0, initialPositionSec));
+    const progressAnchorRef = useRef<number | null>(null);
+    const wasCompletedRef = useRef(Boolean(video.progress?.isCompleted));
+    const videoIdRef = useRef(video.id);
+    videoIdRef.current = video.id;
 
     const hideTimerRef = useRef<number | null>(null);
     const rippleTimeoutRef = useRef<number | null>(null);
@@ -340,6 +350,83 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       return directRef.current ? el.currentTime : streamOffsetRef.current + el.currentTime;
     }, []);
 
+    const consumeWatchedDelta = useCallback((keepAnchor: boolean) => {
+      const now = Date.now();
+      const anchor = progressAnchorRef.current;
+      let delta = 0;
+      if (anchor !== null) {
+        delta = Math.min(10, Math.max(0, (now - anchor) / 1000));
+        progressAnchorRef.current = keepAnchor ? now : null;
+      }
+      return Math.round(delta * 1000) / 1000;
+    }, []);
+
+    const sendProgress = useCallback(
+      (
+        positionSec: number,
+        watchedDeltaSec: number,
+        options: { invalidate?: boolean } = {},
+      ) => {
+        if (!hasLoadedRef.current) {
+          return;
+        }
+        const payload = {
+          videoId: videoIdRef.current,
+          lastPositionSec: Math.max(0, Number.isFinite(positionSec) ? positionSec : 0),
+          watchedDeltaSec: Math.max(0, watchedDeltaSec),
+        };
+        void api
+          .post<ProgressResponse>('/api/progress', payload)
+          .then((response) => {
+            if (response.progress?.isCompleted && !wasCompletedRef.current) {
+              wasCompletedRef.current = true;
+              invalidateMediaProgressQueries(queryClient);
+              return;
+            }
+            if (options.invalidate) {
+              invalidateMediaProgressQueries(queryClient);
+            }
+          })
+          .catch(() => undefined);
+      },
+      [queryClient],
+    );
+
+    const sendBeaconProgress = useCallback(() => {
+      if (!hasLoadedRef.current) {
+        return;
+      }
+      const el = videoRef.current;
+      if (!el) {
+        return;
+      }
+      const current = computeVirtualTime();
+      lastKnownTimeRef.current = current;
+      const delta = consumeWatchedDelta(progressAnchorRef.current !== null);
+      const payload = {
+        videoId: videoIdRef.current,
+        lastPositionSec: Math.max(0, current),
+        watchedDeltaSec: delta,
+        profileId: getStoredProfileId() ?? undefined,
+      };
+      const body = JSON.stringify(payload);
+      let sent = false;
+      try {
+        const blob = new Blob([body], { type: 'application/json' });
+        sent = navigator.sendBeacon('/api/progress/beacon', blob);
+      } catch {
+        sent = false;
+      }
+      if (!sent) {
+        void fetch('/api/progress/beacon', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          keepalive: true,
+        }).catch(() => undefined);
+      }
+    }, [computeVirtualTime, consumeWatchedDelta]);
+
     const updateBufferedState = useCallback(() => {
       const el = videoRef.current;
       if (!el) return;
@@ -367,6 +454,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
         setIsEnded(false);
         setEndedOverlay(null);
         setLoadError(null);
+        lastKnownTimeRef.current = target;
 
         if (directRef.current) {
           streamOffsetRef.current = 0;
@@ -651,6 +739,10 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       setMetaDuration(0);
       setBufferedEnd(0);
       initialLoadHandledRef.current = false;
+      hasLoadedRef.current = false;
+      progressAnchorRef.current = null;
+      lastKnownTimeRef.current = Math.max(0, initialPositionSec);
+      wasCompletedRef.current = Boolean(video.progress?.isCompleted);
       shouldPlayAfterLoadRef.current = Boolean(autoPlay);
 
       const startAt = Math.max(0, initialPositionSec);
@@ -693,6 +785,62 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
         unmountedRef.current = true;
       };
     }, []);
+
+    // Throttled 5-second progress heartbeat while playing.
+    useEffect(() => {
+      const timer = window.setInterval(() => {
+        if (!isPlayingRef.current || !hasLoadedRef.current) {
+          return;
+        }
+        const el = videoRef.current;
+        if (!el || el.paused || el.ended) {
+          return;
+        }
+        const current = computeVirtualTime();
+        lastKnownTimeRef.current = current;
+        const delta = consumeWatchedDelta(true);
+        sendProgress(current, delta);
+      }, 5_000);
+      return () => window.clearInterval(timer);
+    }, [computeVirtualTime, consumeWatchedDelta, sendProgress]);
+
+    // Bulletproof tab-close / background saves using navigator.sendBeacon.
+    useEffect(() => {
+      const onVisibilityChange = () => {
+        if (document.visibilityState === 'hidden') {
+          sendBeaconProgress();
+        }
+      };
+      const onPageHide = () => {
+        sendBeaconProgress();
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      window.addEventListener('pagehide', onPageHide);
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pagehide', onPageHide);
+      };
+    }, [sendBeaconProgress]);
+
+    // Flush final position immediately when navigating away from the Watch page.
+    useEffect(() => {
+      return () => {
+        if (!hasLoadedRef.current) {
+          return;
+        }
+        const delta = consumeWatchedDelta(false);
+        const position = Math.max(0, lastKnownTimeRef.current);
+        if (position > 0 || delta > 0) {
+          void api
+            .post('/api/progress', {
+              videoId: videoIdRef.current,
+              lastPositionSec: position,
+              watchedDeltaSec: delta,
+            })
+            .catch(() => undefined);
+        }
+      };
+    }, [consumeWatchedDelta]);
 
     // Seamlessly switch from live transcode to fast-start optimized MP4 when ready.
     useEffect(() => {
@@ -1051,6 +1199,8 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       }
 
       setVirtualTime(timestamp);
+      lastKnownTimeRef.current = timestamp;
+      hasLoadedRef.current = true;
       updateBufferedState();
 
       if (!initialLoadHandledRef.current) {
@@ -1070,6 +1220,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       const el = videoRef.current;
       if (!el) return;
       const current = computeVirtualTime();
+      lastKnownTimeRef.current = current;
       setVirtualTime(current);
       updateBufferedState();
 
@@ -1080,27 +1231,53 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       }
     };
 
+    const handleSeeked = () => {
+      const el = videoRef.current;
+      if (!el || !hasLoadedRef.current) {
+        return;
+      }
+      const current = computeVirtualTime();
+      lastKnownTimeRef.current = current;
+      setVirtualTime(current);
+      const delta = consumeWatchedDelta(progressAnchorRef.current !== null);
+      sendProgress(current, delta, { invalidate: true });
+    };
+
     const handlePlay = () => {
       setIsPlaying(true);
       isPlayingRef.current = true;
+      progressAnchorRef.current = Date.now();
       setIsEnded(false);
       setEndedOverlay(null);
       showControls();
     };
 
     const handlePause = () => {
+      const wasPlaying = isPlayingRef.current;
+      const delta = consumeWatchedDelta(false);
       setIsPlaying(false);
       isPlayingRef.current = false;
       clearHideTimer();
       setControlsVisible(true);
+      if (wasPlaying && hasLoadedRef.current) {
+        const current = computeVirtualTime();
+        lastKnownTimeRef.current = current;
+        sendProgress(current, delta, { invalidate: true });
+      }
     };
 
     const handleEnded = () => {
+      const delta = consumeWatchedDelta(false);
+      const current = computeVirtualTime();
+      const finalPosition =
+        durationRef.current > 0 ? durationRef.current : Math.max(0, current);
+      lastKnownTimeRef.current = finalPosition;
       setIsPlaying(false);
       isPlayingRef.current = false;
       setIsEnded(true);
       clearHideTimer();
       setControlsVisible(true);
+      sendProgress(finalPosition, delta, { invalidate: true });
       if (autoplayNextRef.current && nextVideoRef.current) {
         setEndedOverlay({ remaining: 5 });
       }
@@ -1249,6 +1426,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
             }
           }}
           onTimeUpdate={handleTimeUpdate}
+          onSeeked={handleSeeked}
           onProgress={updateBufferedState}
           onPlay={handlePlay}
           onPause={handlePause}
@@ -1308,7 +1486,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           >
             <span>
               Resumed from{' '}
-              <span className="font-mono tabular-nums">{formatTime(resumeToast)}</span>
+              <span className="font-mono tabular-nums">{formatTime(resumeToast)}</span> —
             </span>
             <button
               type="button"

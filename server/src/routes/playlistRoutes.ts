@@ -53,7 +53,7 @@ const playlistListInclude = {
 
 type PlaylistListRow = Prisma.PlaylistGetPayload<{ include: typeof playlistListInclude }>;
 
-interface PlaylistSummaryDto {
+export interface PlaylistSummaryDto {
   id: string;
   rootFolderId: string;
   rootFolderName: string;
@@ -136,7 +136,10 @@ function buildSummary(
   };
 }
 
-async function fetchSummaries(where: Prisma.PlaylistWhereInput, profileId: string | null) {
+export async function fetchSummaries(
+  where: Prisma.PlaylistWhereInput,
+  profileId: string | null,
+) {
   const playlists = await prisma.playlist.findMany({
     where,
     include: playlistListInclude,
@@ -153,7 +156,10 @@ async function fetchSummaries(where: Prisma.PlaylistWhereInput, profileId: strin
   return playlists.map((playlist) => buildSummary(playlist, progressByVideoId));
 }
 
-function sortSummaries(list: PlaylistSummaryDto[], sort: string): PlaylistSummaryDto[] {
+export function sortSummaries(
+  list: PlaylistSummaryDto[],
+  sort: string,
+): PlaylistSummaryDto[] {
   const sorted = [...list];
   switch (sort) {
     case 'title':
@@ -243,6 +249,25 @@ playlistRouter.get('/playlists/:id', async (req, res) => {
 
   const profile = await resolveActiveProfile(req);
   const videoIds = playlist.videos.map((video) => video.id);
+
+  const openedAt = new Date();
+  await prisma.playlist
+    .update({
+      where: { id: playlist.id },
+      data: { lastOpenedAt: openedAt },
+    })
+    .catch(() => undefined);
+  playlist.lastOpenedAt = openedAt;
+
+  if (profile) {
+    await prisma.appState
+      .upsert({
+        where: { profileId: profile.id },
+        update: { lastOpenedPlaylistId: playlist.id },
+        create: { profileId: profile.id, lastOpenedPlaylistId: playlist.id },
+      })
+      .catch(() => undefined);
+  }
 
   const [progressRows, noteCounts, fullVideos, documents] = await Promise.all([
     profile && videoIds.length > 0

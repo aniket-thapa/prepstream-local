@@ -20,3 +20,19 @@ export async function resolveActiveProfile(req: Request) {
     orderBy: { createdAt: 'asc' },
   });
 }
+
+/**
+ * Resolves a profile from an explicit id (e.g. sendBeacon payload, since
+ * navigator.sendBeacon cannot set custom headers) before falling back to the
+ * X-Profile-Id header / default profile.
+ */
+export async function resolveProfileForRequest(req: Request, preferredProfileId?: string | null) {
+  const candidate = preferredProfileId?.trim();
+  if (candidate) {
+    const byId = await prisma.profile.findUnique({ where: { id: candidate } });
+    if (byId) {
+      return byId;
+    }
+  }
+  return resolveActiveProfile(req);
+}

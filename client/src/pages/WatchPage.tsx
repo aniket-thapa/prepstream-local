@@ -10,21 +10,32 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import {
   AlertTriangle,
   CheckCircle2,
+  Circle,
   ExternalLink,
   FileText,
   Gauge,
+  ListPlus,
   Loader2,
   MonitorPlay,
   PanelRight,
   Plus,
   StickyNote,
+  Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { useOptimizeVideo, usePlaylist, useUpdatePlaylist, useVideo } from '../api/hooks';
+import {
+  useDeleteNote,
+  useOptimizeVideo,
+  usePlaylist,
+  useToggleComplete,
+  useUpdatePlaylist,
+  useVideo,
+} from '../api/hooks';
 import type { StudyDocumentDto } from '../api/types';
 import { QuickNotePopover } from '../components/notes/QuickNotePopover';
+import { AddToCustomPlaylistModal } from '../components/playlist/AddToCustomPlaylistModal';
 import {
   CustomVideoPlayer,
   type CustomVideoPlayerHandle,
@@ -76,6 +87,8 @@ export function WatchPage() {
 
   const updatePlaylist = useUpdatePlaylist();
   const optimize = useOptimizeVideo();
+  const toggleComplete = useToggleComplete();
+  const deleteNote = useDeleteNote();
 
   const playerRef = useRef<CustomVideoPlayerHandle>(null);
   const speedSaveTimerRef = useRef<number | null>(null);
@@ -92,6 +105,7 @@ export function WatchPage() {
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [quickNoteTime, setQuickNoteTime] = useState<number | null>(null);
   const [optimizeError, setOptimizeError] = useState<string | null>(null);
+  const [addToPlaylistOpen, setAddToPlaylistOpen] = useState(false);
 
   activePlaylistIdRef.current = playlist?.id ?? video?.playlistId ?? null;
 
@@ -102,6 +116,7 @@ export function WatchPage() {
   useEffect(() => {
     setQuickNoteTime(null);
     setOptimizeError(null);
+    setAddToPlaylistOpen(false);
     setActiveTab('notes');
   }, [videoId]);
 
@@ -407,6 +422,45 @@ export function WatchPage() {
           </span>
           <button
             type="button"
+            onClick={() =>
+              toggleComplete.mutate({
+                videoId: video.id,
+                isCompleted: !video.progress?.isCompleted,
+              })
+            }
+            disabled={toggleComplete.isPending}
+            aria-pressed={Boolean(video.progress?.isCompleted)}
+            title={
+              video.progress?.isCompleted
+                ? 'Mark as unwatched'
+                : 'Mark as completed'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors disabled:opacity-60 ${
+              video.progress?.isCompleted
+                ? 'border-status-complete/50 bg-status-complete/15 text-status-complete'
+                : 'border-border-subtle bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+            }`}
+          >
+            {toggleComplete.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : video.progress?.isCompleted ? (
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Circle className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            {video.progress?.isCompleted ? 'Completed' : 'Mark Complete'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddToPlaylistOpen(true)}
+            title="Add to custom playlist"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-2 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+          >
+            <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            Add to Playlist
+          </button>
+          <button
+            type="button"
             onClick={() => setPdfSplitOpen((value) => !value)}
             disabled={!selectedDoc}
             aria-pressed={pdfSplitOpen && Boolean(selectedDoc)}
@@ -550,6 +604,16 @@ export function WatchPage() {
                           </p>
                         )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteNote.mutate(note.id)}
+                        disabled={deleteNote.isPending}
+                        aria-label={`Delete note ${note.title}`}
+                        title="Delete note"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-status-danger/10 hover:text-status-danger disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                     </div>
                   );
                 })}
@@ -760,6 +824,12 @@ export function WatchPage() {
         videoId={video.id}
         timestampSec={quickNoteTime ?? 0}
         onClose={() => setQuickNoteTime(null)}
+      />
+      <AddToCustomPlaylistModal
+        open={addToPlaylistOpen}
+        videoId={video.id}
+        videoTitle={video.title}
+        onClose={() => setAddToPlaylistOpen(false)}
       />
     </div>
   );

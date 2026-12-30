@@ -1,4 +1,11 @@
-const PROFILE_STORAGE_KEY = 'prepstream.profileId';
+export const PROFILE_STORAGE_KEY = 'prepstream.profileId';
+
+export function getStoredProfileId(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  return window.localStorage.getItem(PROFILE_STORAGE_KEY);
+}
 
 export class ApiError extends Error {
   readonly status: number;

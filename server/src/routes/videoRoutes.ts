@@ -42,6 +42,31 @@ videoRouter.get('/videos/:id', async (req, res) => {
 
   const profile = await resolveActiveProfile(req);
 
+  await Promise.all([
+    prisma.playlist
+      .update({
+        where: { id: video.playlistId },
+        data: { lastOpenedAt: new Date() },
+      })
+      .catch(() => undefined),
+    profile
+      ? prisma.appState
+          .upsert({
+            where: { profileId: profile.id },
+            update: {
+              lastOpenedPlaylistId: video.playlistId,
+              lastPlayedVideoId: video.id,
+            },
+            create: {
+              profileId: profile.id,
+              lastOpenedPlaylistId: video.playlistId,
+              lastPlayedVideoId: video.id,
+            },
+          })
+          .catch(() => undefined)
+      : Promise.resolve(),
+  ]);
+
   const [playlistVideos, progress, notes, documents] = await Promise.all([
     prisma.video.findMany({
       where: { playlistId: video.playlistId },

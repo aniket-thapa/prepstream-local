@@ -12,13 +12,16 @@ function readCollapsedPreference(): boolean {
 interface UiState {
   sidebarCollapsed: boolean;
   mobileSidebarOpen: boolean;
+  commandPaletteOpen: boolean;
   toggleSidebar: () => void;
   setMobileSidebarOpen: (open: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
   sidebarCollapsed: readCollapsedPreference(),
   mobileSidebarOpen: false,
+  commandPaletteOpen: false,
   toggleSidebar: () =>
     set((state) => {
       const next = !state.sidebarCollapsed;
@@ -26,4 +29,5 @@ export const useUiStore = create<UiState>((set) => ({
       return { sidebarCollapsed: next };
     }),
   setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 }));

@@ -230,3 +230,247 @@ export interface CreateNotePayload {
   content: string;
   tag: NoteTag;
 }
+
+export interface ProgressSavePayload {
+  videoId: string;
+  lastPositionSec: number;
+  watchedDeltaSec?: number;
+  profileId?: string;
+}
+
+export interface ProgressResponse {
+  success: boolean;
+  videoId: string;
+  playlistId: string;
+  autoCompleted: boolean;
+  progress: PlaylistVideoProgress;
+}
+
+export interface ToggleCompleteResponse {
+  success: boolean;
+  videoId: string;
+  playlistId: string;
+  progress: PlaylistVideoProgress;
+}
+
+export interface HistoryVideoDto {
+  id: string;
+  playlistId: string;
+  title: string;
+  fileName: string;
+  durationSec: number;
+  thumbnailPath: string | null;
+  isBrowserCompatible: boolean;
+  isMissing: boolean;
+}
+
+export interface HistoryPlaylistDto {
+  id: string;
+  title: string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  isOnline: boolean;
+}
+
+export interface HistoryItem {
+  id: string;
+  videoId: string;
+  playlistId: string;
+  positionSec: number;
+  watchedDeltaSec: number;
+  watchedAt: string;
+  isCompleted: boolean;
+  progressPercent: number;
+  video: HistoryVideoDto;
+  playlist: HistoryPlaylistDto;
+}
+
+export interface HistoryResponse {
+  items: HistoryItem[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  limit: number;
+}
+
+export interface ContinueWatchingItem {
+  videoId: string;
+  title: string;
+  playlistId: string;
+  playlistTitle: string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  durationSec: number;
+  lastPositionSec: number;
+  progressPercent: number;
+  thumbnailVideoId: string;
+  updatedAt: string;
+}
+
+export interface HomeResponse {
+  profile: ActiveProfile;
+  continueWatching: ContinueWatchingItem | null;
+  continueWatchingList: ContinueWatchingItem[];
+  recentPlaylists: PlaylistSummary[];
+  pinnedPlaylists: PlaylistSummary[];
+  todayStats: {
+    dateStr: string;
+    studiedSec: number;
+    goalMins: number;
+    goalSec: number;
+    goalPercent: number;
+    currentStreak: number;
+    longestStreak: number;
+  };
+}
+
+export interface NoteWithContext extends BookmarkNoteDto {
+  videoTitle: string;
+  videoFileName: string;
+  durationSec: number;
+  playlistId: string;
+  playlistTitle: string;
+  subject: string;
+  examTag: string;
+  teacher: string;
+  thumbnailVideoId: string;
+}
+
+export interface UpdateNotePayload {
+  title?: string;
+  content?: string;
+  tag?: NoteTag;
+}
+
+export interface NotesFilters {
+  videoId?: string;
+  playlistId?: string;
+  subject?: string;
+  examTag?: string;
+  tag?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CustomPlaylistVideoDto {
+  id: string;
+  playlistId: string;
+  title: string;
+  fileName: string;
+  durationSec: number;
+  thumbnailPath: string | null;
+  isBrowserCompatible: boolean;
+  isMissing: boolean;
+  playlistTitle: string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  progress: PlaylistVideoProgress | null;
+}
+
+export interface CustomPlaylistItemDto {
+  id: string;
+  customPlaylistId: string;
+  videoId: string;
+  sortOrder: number;
+  addedAt: string;
+  video: CustomPlaylistVideoDto;
+}
+
+export interface CustomPlaylistDto {
+  id: string;
+  title: string;
+  description: string;
+  isSystem: boolean;
+  itemCount: number;
+  completedCount: number;
+  totalDurationSec: number;
+  createdAt: string;
+  updatedAt: string;
+  items: CustomPlaylistItemDto[];
+}
+
+export interface SearchVideoResult {
+  id: string;
+  title: string;
+  fileName: string;
+  durationSec: number;
+  playlistId: string;
+  playlistTitle: string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  isMissing: boolean;
+}
+
+export interface SearchPlaylistResult {
+  id: string;
+  title: string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  videoCount: number;
+  isOnline: boolean;
+  firstVideoId: string | null;
+}
+
+export interface SearchNoteResult {
+  id: string;
+  videoId: string;
+  timestampSec: number;
+  title: string;
+  content: string;
+  tag: string;
+  videoTitle: string;
+  playlistTitle: string;
+  subject: string;
+  examTag: string;
+}
+
+export interface SearchDocumentResult {
+  id: string;
+  title: string;
+  fileName: string;
+  fileType: string;
+  playlistId: string;
+  playlistTitle: string;
+  subject: string;
+  examTag: string;
+}
+
+export interface SearchResponse {
+  videos: SearchVideoResult[];
+  playlists: SearchPlaylistResult[];
+  notes: SearchNoteResult[];
+  documents: SearchDocumentResult[];
+}
+
+export interface AnalyticsHeatmapDay {
+  date: string;
+  seconds: number;
+  minutes: number;
+  level: number;
+}
+
+export interface AnalyticsSubjectSlice {
+  subject: string;
+  seconds: number;
+  hours: number;
+  percent: number;
+}
+
+export interface AnalyticsResponse {
+  currentStreak: number;
+  longestStreak: number;
+  todayStudySec: number;
+  dailyGoalMins: number;
+  todayGoalPercent: number;
+  totalStudySec: number;
+  totalHours: number;
+  totalCompletedVideos: number;
+  heatmap: AnalyticsHeatmapDay[];
+  subjects: AnalyticsSubjectSlice[];
+  generatedAt: string;
+}

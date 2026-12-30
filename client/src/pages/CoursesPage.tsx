@@ -18,6 +18,7 @@ import {
   useSyncCompletionInvalidation,
 } from '../api/hooks';
 import type { PlaylistFilters, PlaylistSummary } from '../api/types';
+import { CustomPlaylistManager } from '../components/playlist/CustomPlaylistManager';
 import { EditPlaylistModal } from '../components/playlist/EditPlaylistModal';
 import { PlaylistCard } from '../components/playlist/PlaylistCard';
 
@@ -36,6 +37,7 @@ export function CoursesPage() {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<NonNullable<PlaylistFilters['sort']>>('recent');
   const [editing, setEditing] = useState<PlaylistSummary | null>(null);
+  const [view, setView] = useState<'folders' | 'custom'>('folders');
 
   const deferredSearch = useDeferredValue(search);
   const syncQuery = useSyncCompletionInvalidation();
@@ -128,6 +130,39 @@ export function CoursesPage() {
         </div>
       </header>
 
+      <div className="mt-4 inline-flex rounded-lg border border-border-subtle bg-bg-surface p-1">
+        <button
+          type="button"
+          onClick={() => setView('folders')}
+          aria-pressed={view === 'folders'}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+            view === 'folders'
+              ? 'bg-bg-hover text-text-primary'
+              : 'text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          Folder Playlists
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('custom')}
+          aria-pressed={view === 'custom'}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+            view === 'custom'
+              ? 'bg-bg-hover text-text-primary'
+              : 'text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          Custom Playlists
+        </button>
+      </div>
+
+      {view === 'custom' ? (
+        <div className="mt-5">
+          <CustomPlaylistManager />
+        </div>
+      ) : (
+        <>
       {allPlaylists.length > 0 && (
         <section className="mt-5 rounded-xl border border-border-subtle bg-bg-surface p-3">
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
@@ -349,6 +384,8 @@ export function CoursesPage() {
       )}
 
       <EditPlaylistModal playlist={editing} onClose={() => setEditing(null)} />
+        </>
+      )}
     </div>
   );
 }

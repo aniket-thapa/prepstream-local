@@ -6,7 +6,7 @@ import { RemainingTimeBadge } from './RemainingTimeBadge';
 
 interface PlaylistCardProps {
   playlist: PlaylistSummary;
-  onEdit: (playlist: PlaylistSummary) => void;
+  onEdit?: (playlist: PlaylistSummary) => void;
 }
 
 export function PlaylistCard({ playlist, onEdit }: PlaylistCardProps) {
@@ -89,15 +89,17 @@ export function PlaylistCard({ playlist, onEdit }: PlaylistCardProps) {
               playlist.title
             )}
           </h3>
-          <button
-            type="button"
-            onClick={() => onEdit(playlist)}
-            aria-label={`Edit metadata for ${playlist.title}`}
-            title="Edit metadata"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
-          >
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(playlist)}
+              aria-label={`Edit metadata for ${playlist.title}`}
+              title="Edit metadata"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">

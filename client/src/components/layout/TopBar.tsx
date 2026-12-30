@@ -13,6 +13,7 @@ export function TopBar() {
     : 'Idle';
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const setMobileSidebarOpen = useUiStore((state) => state.setMobileSidebarOpen);
+  const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const profile = health?.activeProfile;
 
   const handleMenuClick = () => {
@@ -48,7 +49,8 @@ export function TopBar() {
       <div className="flex flex-1 justify-center">
         <button
           type="button"
-          title="Global search (Ctrl+K) — coming in Phase 4"
+          onClick={() => setCommandPaletteOpen(true)}
+          title="Global search (Ctrl+K)"
           aria-label="Global search"
           className="group flex h-9 w-full max-w-xl items-center gap-2.5 rounded-lg border border-border-subtle bg-bg-surface px-3 text-left text-sm text-text-muted transition-colors hover:border-bg-hover hover:bg-bg-elevated focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
         >

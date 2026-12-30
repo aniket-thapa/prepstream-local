@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useUiStore } from '../../store/uiStore';
+import { CommandPalette } from './CommandPalette';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -32,6 +33,7 @@ export function MainShell({ children }: MainShellProps) {
           {children}
         </div>
       </main>
+      <CommandPalette />
     </div>
   );
 }
