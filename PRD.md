@@ -1026,3 +1026,76 @@ if (effectiveSkipSpeed > baseSpeed && baseSpeed > 0) {
 
 4. **Analytics Page KPI Addition:**
 * Display a compact **"Time Saved by Skip Silence"** stat card (`font-mono tabular-nums`, e.g., `3h 42m saved`) alongside existing study KPIs.
+
+---
+
+## 13. Phase 8: Course Hierarchy & Topic Subfolder Grouping
+
+### 13.1 Core Goals & Guardrails
+1. **No Mixed Subfolders on `/courses`:** By default, `/courses` renders grouped **Course Cards**—never a flat dump of 50+ inner topic subfolders mixed across subjects.
+2. **Zero History or Metadata Loss:** Keep `Playlist` as the underlying Topic/Module table so `Video.id`, `VideoProgress`, `WatchHistory`, `BookmarkNote`, `StudyDocument`, and `preferredSpeed` remain 100% intact.
+3. **Both Local & Google Drive Parity:** Local folders (`syncService.ts`) and selected Google Drive folders (`gdriveSyncService.ts`) compute identical course grouping keys, relative paths, and natural topic ordering.
+4. **Two Registration Modes (`folderMode`):**
+   * `SINGLE_COURSE` *(Default)*: Selecting `Arithmetic Maths/` creates **1 Course** (`Arithmetic Maths`) containing all inner subfolders as ordered Topics.
+   * `MULTI_COURSE` *(Optional)*: Selecting a parent library like `SSC_CGL/` makes each immediate child folder (`Maths/`, `Polity/`, `Reasoning/`) its own **Course**, keeping their respective subfolders grouped inside each course.
+
+### 13.2 Non-Breaking Prisma Schema Additions (`server/prisma/schema.prisma`)
+Add defaulted fields so existing rows migrate cleanly via `prisma db push`:
+
+* **`RootFolder`**:
+  * `folderMode String @default("SINGLE_COURSE")` (`"SINGLE_COURSE"` | `"MULTI_COURSE"`)
+  * `defaultTeacher String @default("Unknown")`
+* **`Playlist`** (acts as a Topic/Section inside a Course):
+  * `courseKey String @default("")` (deterministic URL-safe group key, e.g., `root:<rootFolderId>` for `SINGLE_COURSE`, or `root:<rootFolderId>:<slug/hash of top-level child>` for `MULTI_COURSE`)
+  * `courseTitle String @default("")` (clean display title of the parent Course)
+  * `relativePath String @default("")` (topic path relative to the course root, e.g., `"01 Percentage"` or `"Arithmetic / 01 Percentage"`; `""` if videos sit directly in the course root)
+  * `sortOrder Int @default(0)` (natural alphanumeric sort order of topics within the course)
+  * Add `@@index([courseKey])` and `@@index([courseKey, sortOrder])`.
+
+### 13.3 Grouping, Nesting & Backfill Rules
+1. **Deterministic Course Key Computation (`server/src/utils/courseGrouping.ts`):**
+   Create a single shared helper used by both `syncService.ts` and `gdriveSyncService.ts`:
+   * Given `rootFolder` (`id`, `name`, `folderMode`) and `relSegments: string[]` (path segments of a video-containing folder relative to the root folder):
+     * If `folderMode === "SINGLE_COURSE"`:
+       * `courseKey = "c_" + sha256(rootFolder.id).slice(0, 16)`
+       * `courseTitle = cleanName(rootFolder.name)`
+       * `relativePath = relSegments.join(" / ")`
+       * Topic display `title`: if `relSegments.length === 0`, `"Overview / General"`; else `cleanName(relSegments[relSegments.length - 1])`.
+     * If `folderMode === "MULTI_COURSE"`:
+       * If `relSegments.length === 0`: group under `rootFolder.id` (`courseTitle = cleanName(rootFolder.name)`, `relativePath = ""`).
+       * Else: `topFolder = relSegments[0]`, `courseKey = "c_" + sha256(rootFolder.id + "::" + topFolder).slice(0, 16)`, `courseTitle = cleanName(topFolder)`, `relativePath = relSegments.slice(1).join(" / ")`.
+2. **Natural Topic Sorting:**
+   * After scanning a `RootFolder`, sort all `Playlist` rows within each `courseKey` using `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })` on `relativePath` (with `""` / root videos pinned first at `sortOrder = 0`).
+3. **Startup Idempotent Backfill:**
+   * On server boot, if any `Playlist` has `courseKey === ""`, automatically compute and persist `courseKey`, `courseTitle`, `relativePath`, and `sortOrder` from its `RootFolder` + `folderPath` so existing libraries immediately group cleanly without requiring a manual rescan.
+4. **Google Drive Traversal Tracking:**
+   * During recursive traversal in `gdriveSyncService.ts`, pass `relSegments: string[]` down the folder recursion tree so Drive subfolders receive exact `relativePath`, `courseKey`, `courseTitle`, and natural `sortOrder` values.
+
+### 13.4 Backend API Additions & Updates
+| Method & Endpoint | Purpose |
+| :--- | :--- |
+| `GET /api/courses` | Returns aggregated **Courses** (grouped by `courseKey`), filterable by `examTag`, `subject`, `teacher`, `source` (`ALL` / `LOCAL` / `GDRIVE`), `search`, and `sort`. Each Course object includes: `courseKey`, `title`, `rootFolderId`, `sourceType`, `examTag`, `subject`, `teacher`, `isOnline`, `isPinned`, `topicCount`, `totalVideos`, `completedVideos`, `totalDurationSec`, `remainingDurationSec`, `preferredSpeed`, `coverThumbnailVideoId`, `lastOpenedAt`, `lastVideoId`, and `singlePlaylistId` (non-null when `topicCount === 1`). |
+| `GET /api/courses/:courseKey` | Returns full Course header + aggregated progress/remaining time + naturally sorted `topics` (`Playlist[]` with per-topic video counts, completed counts, remaining time, and child `videos` + `documents`). |
+| `PATCH /api/courses/:courseKey` | Bulk-updates `courseTitle`, `examTag`, `subject`, `teacher`, `preferredSpeed`, or `isPinned` across all `Playlist` topics belonging to that course in one transaction. |
+| `PATCH /api/folders/:id` | Updates a registered `RootFolder`'s `name`, `folderMode` (`SINGLE_COURSE` / `MULTI_COURSE`), `defaultExam`, `defaultSubject`, `defaultTeacher`, or `autoSyncIntervalMins`, immediately recomputing `courseKey`/`relativePath`/`sortOrder` for its playlists. |
+| `GET /api/videos/:id` | Extend response with `courseKey`, `courseTitle`, `courseTopics` (lightweight ordered list of topics in the same course), and cross-topic `nextCourseVideoId` / `prevCourseVideoId` so Auto-Next smoothly advances from the end of Topic 1 into Topic 2. |
+
+### 13.5 Dark UI & UX Specification
+1. **Courses Page (`/courses`) — Grouped by Default:**
+   * Default view displays **Course Cards** (1 card per course, never mixed inner topic folders).
+   * Each Course Card shows: 16:9 thumbnail (from the course's most recently played video or first video), `Local` / `Cloud` badge, Course Title (`line-clamp-2`), Exam & Subject pills, **`18 Topics • 142 Lectures`** count (`font-mono`), overall completion progress bar, live speed-adjusted remaining time, and quick actions (`Edit Course`, `Sync Folder` for Drive, `Pin`).
+   * Add a subtle top-right view toggle: **`Courses (Grouped)`** *(default)* | **`All Topics (Flat)`** for users who occasionally want to filter individual topics directly.
+2. **New Course Detail Page (`/courses/:courseKey`):**
+   * **Header Card:** Course title, Exam/Subject/Teacher pills, overall progress bar + dynamic remaining time at `1x`, `2x`, and active speed, primary **"Resume Course"** CTA (jumps directly to the exact last-played video & timestamp in this course, or Lecture 1 of Topic 1 if unstarted), **"Edit Course"** modal (bulk updates all topics), and **"Sync Folder"** button.
+   * **Topic Filter Input:** Instant filter box (`Filter topics or lectures inside this course...`).
+   * **Ordered Topic Accordion List:** Lists all inner subfolders (`01 Percentage`, `02 Ratio`, etc.) in exact natural order. If a course has deep subfolders (`Arithmetic / 01 Percentage`), show the parent sub-group label cleanly above or as a subtle muted prefix (`Arithmetic ›`).
+   * Each topic header shows: Topic number/title, completion count (`8 / 12`), topic progress bar, remaining time, PDF count badge, and expand/collapse chevron. Expanding a topic reveals its naturally sorted `VideoRow` list and paired PDFs; the topic containing the last-watched video is expanded by default.
+   * *Zero extra clicks for flat folders:* If a Course has only 1 topic (`topicCount === 1`), clicking the Course Card opens the Course Detail Page with that topic automatically expanded (or offers a direct 1-click Play/Resume).
+3. **Watch Page (`/watch/:videoId`) — Course-Aware Queue & Auto-Next:**
+   * In the sticky right sidebar above the lecture queue, show a subtle breadcrumb (`<Course Title> › <Current Topic Title>`) with a clickable **Topic Switcher dropdown** (or `Topics` tab) listing every topic in the same course so the student can jump between chapters without leaving the Watch Page.
+   * When the final lecture of a topic finishes and `autoplayNext` is on, Auto-Next smoothly advances to Lecture 1 of the next topic in the same course (showing `"Up Next • Topic 02: Ratio — Lecture 1"` in the 5-second countdown overlay).
+4. **Folder Picker & Settings Updates:**
+   * In both `ServerFolderBrowserModal` and `DriveFolderBrowserModal`, add a clean 2-option segmented selector:
+     * **`Single Course`** *(Default — subfolders are topics inside this course)*
+     * **`Multi-Course Library`** *(Each direct subfolder is a separate course)*
+   * In `SettingsPage.tsx`, display the current mode badge (`Single Course` / `Multi-Course`) on each registered folder with a quick toggle to switch mode without re-adding the folder or losing watch history.

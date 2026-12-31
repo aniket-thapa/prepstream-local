@@ -77,6 +77,17 @@
 - [x] Analytics Page `"Time Saved by Skip Silence"` KPI stat card
 - [x] Phase 7 verification passed (`npm run typecheck`, `npm run build`, local API + UI smoke, offline scan, and SQLite integrity checks)
 
+### Phase 8: Course Hierarchy & Topic Subfolder Grouping
+- [ ] Prisma schema migration (`RootFolder.folderMode`, `RootFolder.defaultTeacher`; `Playlist.courseKey`, `courseTitle`, `relativePath`, `sortOrder`)
+- [ ] Shared `server/src/utils/courseGrouping.ts` + startup idempotent backfill for existing Local & Drive playlists
+- [ ] Updated `syncService.ts` and `gdriveSyncService.ts` to track relative folder paths and naturally sort topics per course
+- [ ] New & updated endpoints: `GET /api/courses`, `GET /api/courses/:courseKey`, `PATCH /api/courses/:courseKey`, `PATCH /api/folders/:id`, and course-aware `GET /api/videos/:id`
+- [ ] Courses Page (`/courses`) grouped Course Cards default + `Courses | All Topics` view toggle + bulk Edit Course modal
+- [ ] New Course Detail Page (`/courses/:courseKey`) with Resume Course CTA, topic search, and collapsible ordered topic sections
+- [ ] Watch Page course breadcrumb, Topic Switcher dropdown, and seamless cross-topic Auto-Next
+- [ ] `Single Course` / `Multi-Course Library` selector in `ServerFolderBrowserModal`, `DriveFolderBrowserModal`, and `SettingsPage`
+- [ ] Phase 8 verification passed (`npm run typecheck`, `npm run build`, local + Drive grouping verified)
+
 ## Architecture Decisions & Drift Log
 - Pinned stable versions chosen for Phase 1: Express `5.3.0`, Prisma `6.19.3`, Zod `4.6.7`, React `19.3.1`, Vite `6.4.6`, Tailwind CSS `4.3.5` + `@tailwindcss/vite`, TypeScript `5.9.3`, TanStack Query `5.109.0`, Zustand `5.1.1`, React Router `7.18.8`, lucide-react `1.97.0`, fontsource `6.0.2`, tsx `4.23.18`, concurrently `9.2.1`.
 - SQLite PRAGMAs run via `prisma.$queryRawUnsafe` in `server/src/db/prisma.ts`: `$executeRawUnsafe` fails on SQLite for `PRAGMA` statements that return rows (busy_timeout/foreign_keys).
