@@ -895,3 +895,134 @@ Extend existing models with these exact fields (keep all existing fields unchang
 * Add a `Source` filter pill on Courses Page: `All` | `Local` | `Google Drive`.
 * Display a subtle `Cloud` icon badge (`lucide-react` `Cloud`) on Drive playlist cards and Watch Page header, plus a 1-click **"Sync Folder"** icon button on Drive playlists to pull newly added lectures immediately.
 * In `CustomVideoPlayer`: if streaming a Drive video fails due to network/offline (`503` / `502` / media error when offline), display a clean dark overlay (`"Offline — Connect to the internet to stream this Google Drive lecture"`) with a `"Retry"` button instead of an endless spinner.
+
+---
+
+## 12. Phase 7: Smart Silence Skipping ("Dynamic Speed")
+
+### 12.1 Core Goals & Guardrails
+1. **Zero Audio Distortion:** Speaker playback MUST remain clean and unaltered. Audio analysis runs on an isolated Web Audio side-chain branch so filtering background hum never affects what the student hears.
+2. **Works on Local & Google Drive Lectures:** Because both local files (`/api/stream/video/:id`) and Google Drive streams are served from the same origin via the Express proxy, Web Audio analysis works identically across both sources with zero CORS issues.
+3. **Instant Speech Recovery (Zero Clipped Syllables):** Entering fast-forward requires sustained silence (`minSilenceMs`), while exiting back to normal speed happens **instantly** (0ms delay) on the first detection of speech above the hysteresis recovery threshold.
+4. **Never Overwrite Preferred Speed:** Transient speed boosts (`1.75x -> 3.5x -> 1.75x`) MUST NEVER overwrite `Playlist.preferredSpeed` or `AppState.defaultPlaybackSpeed` in SQLite.
+5. **Low CPU Footprint:** Detection polls at `50ms` (20 Hz) with a pre-allocated `Float32Array` buffer (zero per-tick allocations). The 60fps live dB meter runs ONLY while the Dynamic Speed popover is open.
+
+### 12.2 Non-Breaking Prisma Schema Additions (`server/prisma/schema.prisma`)
+Extend existing models with defaulted/nullable columns so all existing data migrates cleanly via `prisma db push`:
+
+* **`AppState`** (per-profile defaults & lifetime counter):
+  * `skipSilenceEnabled Boolean @default(false)`
+  * `skipSilenceSpeed Float @default(3.5)` (clamped `1.5` to `4.0`)
+  * `skipSilenceThresholdDb Float @default(-35.0)` (clamped `-55.0` to `-15.0`)
+  * `skipSilenceMinMs Int @default(450)` (clamped `200` to `1500`)
+  * `totalSilenceSavedSecs Float @default(0)`
+* **`Playlist`** (optional per-teacher mic calibration):
+  * `silenceThresholdDb Float?` (nullable — when `null`, inherits `AppState.skipSilenceThresholdDb`; allows tuning noisy classroom teachers separately from studio-mic teachers)
+* **`StudySession`** (daily time-saved tracking):
+  * `silenceSavedSecs Float @default(0)`
+
+### 12.3 Web Audio Side-Chain Architecture (`client/src/hooks/useSilenceSkipper.ts`)
+1. **Audio Graph Topology:**
+   ```text
+   MediaElementAudioSourceNode (videoEl)
+     ├──> AudioContext.destination                         (clean, unaltered audio output)
+     └──> BiquadFilterNode (highpass, 120 Hz, Q=0.707)
+            └──> AnalyserNode (fftSize=1024, smoothing=0.1)
+                   └──> GainNode (gain=0) ──> destination  (ensures graph pull across all browsers)
+
+```
+2. **Lifecycle & StrictMode Safety:**
+* Never call `ctx.createMediaElementSource(videoEl)` more than once on the same `<video>` element. Cache the bound audio pipeline in a module-level `WeakMap<HTMLVideoElement, AudioPipeline>`.
+* Initialize the `AudioContext` **lazily** the first time `skipSilenceEnabled` is turned on (inside or after a user gesture) so browsers never block playback.
+* Call `ctx.resume()` automatically on every `play` event when `ctx.state === 'suspended'`.
+* On true unmount of `<CustomVideoPlayer>`, clear the `50ms` interval, reset `video.playbackRate = baseSpeed`, and call `ctx.close()` (deleting the `WeakMap` entry) so repeated Watch Page navigations never exhaust Chromium's `AudioContext` pool.
+
+
+### 12.4 Hysteresis Detection Engine & Time-Saved Math
+
+Run a `50ms` interval while `skipSilenceEnabled === true`:
+
+1. **Mandatory Bypass Guards (Immediately Hold at `baseSpeed`):**
+Skip detection and immediately restore `video.playbackRate = baseSpeed` whenever ANY of the following is true:
+* `video.paused || video.ended || video.seeking || video.readyState < 3`
+* `video.muted || video.volume === 0` (critical: muting a video zeroes `MediaElementAudioSourceNode` output and must NOT trigger 3.5x skipping)
+* `audioCtx.state !== 'running'`
+
+
+2. **RMS & dBFS Computation:**
+* Read `analyser.getFloatTimeDomainData(timeBuffer)` (pre-allocated `Float32Array(1024)`).
+* Compute `rms = Math.sqrt(sum(sample * sample) / timeBuffer.length)`.
+* Convert to decibels: `db = rms > 1e-7 ? 20 * Math.log10(rms) : -100`.
+
+
+3. **State Machine (`NORMAL` vs `SKIPPING`):**
+* Effective threshold: `thresholdDb = playlist.silenceThresholdDb ?? appState.skipSilenceThresholdDb`.
+* Speech recovery threshold: `recoveryDb = thresholdDb + 3.0` (+3 dB hysteresis prevents rapid speed flickering near the noise floor).
+* Effective skip speed: `effectiveSkipSpeed = Math.min(4.0, Math.max(skipSilenceSpeed, baseSpeed))` (never slows down below `baseSpeed`, never exceeds Chromium's `4.0x` audible cap).
+* **In `NORMAL` state:**
+* If `db < thresholdDb`, accumulate `silentMs += deltaMs`.
+* Once `silentMs >= skipSilenceMinMs`, transition to `SKIPPING`, set `video.preservesPitch = true`, and set `video.playbackRate = effectiveSkipSpeed`.
+* If `db >= thresholdDb`, reset `silentMs = 0`.
+
+
+* **In `SKIPPING` state:**
+* The moment `db >= recoveryDb`, immediately transition to `NORMAL`, reset `silentMs = 0`, and snap `video.playbackRate = baseSpeed`.
+
+
+
+
+4. **Exact Time-Saved Formula:**
+* On each `50ms` tick while in `SKIPPING` state (with real elapsed `dtSec` clamped max `0.2s` to ignore tab-sleep spikes):
+```ts
+if (effectiveSkipSpeed > baseSpeed && baseSpeed > 0) {
+  const savedSec = dtSec * ((effectiveSkipSpeed / baseSpeed) - 1);
+  sessionSavedSec += savedSec;
+  unsentSavedDeltaSec += savedSec;
+}
+
+```
+
+
+* Flush `unsentSavedDeltaSec` inside the existing 5-second `POST /api/progress` and `POST /api/progress/beacon` payloads so `AppState.totalSilenceSavedSecs` and `StudySession.silenceSavedSecs` stay accurate without extra network calls.
+
+
+
+### 12.5 Backend API Additions & Updates
+
+* **`PATCH /api/profiles/:id`**: Accept and Zod-validate `skipSilenceEnabled`, `skipSilenceSpeed` (`1.5`–`4.0`), `skipSilenceThresholdDb` (`-55`–`-15`), and `skipSilenceMinMs` (`200`–`1500`) on `AppState`.
+* **`PATCH /api/playlists/:id`**: Accept nullable `silenceThresholdDb` (`-55`–`-15` or `null` to reset to global default).
+* **`POST /api/progress` & `POST /api/progress/beacon`**: Accept optional `silenceSavedDeltaSec` (clamped `0` to `30` per heartbeat) and atomically increment both `AppState.totalSilenceSavedSecs` and today's `StudySession.silenceSavedSecs`.
+* **`GET /api/analytics`**: Include `totalSilenceSavedSecs` and `todaySilenceSavedSecs` in the analytics payload.
+* **`GET /api/profiles/export` & `POST /api/profiles/import`**: Include `AppState` silence settings and per-playlist `silenceThresholdDb` in JSON backups.
+
+### 12.6 Dark UI & UX Specification
+
+1. **Player Control Bar — Dynamic Speed Button & Active Indicator:**
+* Add a `Zap` icon button (`lucide-react`) right next to the Speed menu in `CustomVideoPlayer`.
+* **Off state:** Muted icon (`#9CA3AF`).
+* **Armed (Listening) state:** Accent blue (`#3B82F6`) with subtle `"Auto"` dot.
+* **Actively Skipping Silence state:** Bright emerald/amber pulse (`#10B981`) showing live boosted speed (e.g., `⚡ 3.5x`) and a tiny non-intrusive badge inside the control bar showing session savings once `>= 10s` (e.g., `Saved 4m 12s`).
+
+
+2. **Keyboard Shortcut:**
+* **`D`**: Toggle Smart Silence Skipping on/off (with center ripple feedback: `"Skip Silence: ON (3.5x)"` / `"Skip Silence: OFF"`).
+* Document `D` inside the `?` Keyboard Shortcuts modal.
+
+
+3. **Dynamic Speed Settings Popover (Anchored Above the `Zap` Button):**
+* Dark elevated card (`#1B2029`, `border-[#252B36]`, `rounded-xl`, `w-80`) containing:
+* Master Toggle (`Skip Silence`) + Shortcut hint (`D`).
+* **Real-Time Audio Level Meter (60fps only while popover is open):** Horizontal dark bar (`-60 dB` to `0 dB`) showing live speech level (blue/green when above threshold, muted gray when below) with a crisp vertical white/amber marker line at the active `thresholdDb` so the student can calibrate visually in 2 seconds.
+* **3 One-Click Mic Presets:** `Quiet Mic (-42 dB)` | `Balanced (-35 dB)` | `Noisy Room (-28 dB)`.
+* **Fine Sliders (with `font-mono tabular-nums` readouts):**
+* Silence Threshold (`-55 dB` to `-15 dB`, step `1 dB`)
+* Skip Speed (`1.5x` to `4.0x`, step `0.25x`)
+* Trigger Delay (`200 ms` to `1500 ms`, step `50 ms`)
+
+
+* **Per-Playlist Calibration Checkbox:** `"Save threshold for this playlist only"` (writes `Playlist.silenceThresholdDb` instead of global `AppState`, with a `"Reset to Global"` link when overridden).
+
+
+
+4. **Analytics Page KPI Addition:**
+* Display a compact **"Time Saved by Skip Silence"** stat card (`font-mono tabular-nums`, e.g., `3h 42m saved`) alongside existing study KPIs.

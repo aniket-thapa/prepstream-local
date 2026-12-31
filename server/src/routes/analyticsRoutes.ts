@@ -13,10 +13,10 @@ analyticsRouter.get('/analytics', async (req, res) => {
     throw new HttpError(404, 'Profile not found');
   }
 
-  const [sessions, subjectGroups, completedVideos, streak] = await Promise.all([
+  const [sessions, subjectGroups, completedVideos, streak, appState] = await Promise.all([
     prisma.studySession.findMany({
       where: { profileId: profile.id },
-      select: { dateStr: true, watchedSecs: true },
+      select: { dateStr: true, watchedSecs: true, silenceSavedSecs: true },
     }),
     prisma.studySession.groupBy({
       by: ['subject'],
@@ -27,6 +27,10 @@ analyticsRouter.get('/analytics', async (req, res) => {
       where: { profileId: profile.id, isCompleted: true },
     }),
     computeStudyStreak(profile.id),
+    prisma.appState.findUnique({
+      where: { profileId: profile.id },
+      select: { totalSilenceSavedSecs: true },
+    }),
   ]);
 
   const totalsByDate = new Map<string, number>();
@@ -38,6 +42,14 @@ analyticsRouter.get('/analytics', async (req, res) => {
   }
 
   const today = new Date();
+  const todayDateStr = localDateStr(today);
+  const todaySilenceSavedSec = sessions.reduce(
+    (sum, session) =>
+      session.dateStr === todayDateStr
+        ? sum + Math.max(0, session.silenceSavedSecs)
+        : sum,
+    0,
+  );
   const heatmap: Array<{
     date: string;
     seconds: number;
@@ -60,7 +72,7 @@ analyticsRouter.get('/analytics', async (req, res) => {
     (sum, session) => sum + Math.max(0, session.watchedSecs),
     0,
   );
-  const todayStudySec = totalsByDate.get(localDateStr(today)) ?? 0;
+  const todayStudySec = totalsByDate.get(todayDateStr) ?? 0;
   const goalMins = profile.dailyGoalMins > 0 ? profile.dailyGoalMins : 180;
 
   const subjectsRaw = subjectGroups
@@ -88,6 +100,8 @@ analyticsRouter.get('/analytics', async (req, res) => {
     totalStudySec: Math.round(totalStudySec),
     totalHours: Math.round((totalStudySec / 3600) * 100) / 100,
     totalCompletedVideos: completedVideos,
+    totalSilenceSavedSecs: Math.round(Math.max(0, appState?.totalSilenceSavedSecs ?? 0)),
+    todaySilenceSavedSecs: Math.round(Math.max(0, todaySilenceSavedSec)),
     heatmap,
     subjects,
     generatedAt: new Date().toISOString(),

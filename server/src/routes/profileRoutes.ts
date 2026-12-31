@@ -17,6 +17,25 @@ const appStateUpdateSchema = z
     defaultPlaybackSpeed: z.number().finite().min(0.25).max(4).optional(),
     autoplayNext: z.boolean().optional(),
     theaterMode: z.boolean().optional(),
+    skipSilenceEnabled: z.boolean().optional(),
+    skipSilenceSpeed: z
+      .number()
+      .finite()
+      .min(1.5, 'skipSilenceSpeed must be at least 1.5')
+      .max(4, 'skipSilenceSpeed cannot exceed 4')
+      .optional(),
+    skipSilenceThresholdDb: z
+      .number()
+      .finite()
+      .min(-55, 'skipSilenceThresholdDb must be at least -55')
+      .max(-15, 'skipSilenceThresholdDb cannot exceed -15')
+      .optional(),
+    skipSilenceMinMs: z
+      .number()
+      .int('skipSilenceMinMs must be an integer')
+      .min(200, 'skipSilenceMinMs must be at least 200')
+      .max(1500, 'skipSilenceMinMs cannot exceed 1500')
+      .optional(),
   })
   .strict();
 
@@ -52,6 +71,11 @@ const profileInclude = {
       defaultPlaybackSpeed: true,
       autoplayNext: true,
       theaterMode: true,
+      skipSilenceEnabled: true,
+      skipSilenceSpeed: true,
+      skipSilenceThresholdDb: true,
+      skipSilenceMinMs: true,
+      totalSilenceSavedSecs: true,
     },
   },
 } satisfies Prisma.ProfileInclude;
@@ -70,6 +94,11 @@ function toProfileDto(profile: ProfileWithState) {
           defaultPlaybackSpeed: profile.appState.defaultPlaybackSpeed,
           autoplayNext: profile.appState.autoplayNext,
           theaterMode: profile.appState.theaterMode,
+          skipSilenceEnabled: profile.appState.skipSilenceEnabled,
+          skipSilenceSpeed: profile.appState.skipSilenceSpeed,
+          skipSilenceThresholdDb: profile.appState.skipSilenceThresholdDb,
+          skipSilenceMinMs: profile.appState.skipSilenceMinMs,
+          totalSilenceSavedSecs: profile.appState.totalSilenceSavedSecs,
         }
       : null,
   };
@@ -94,6 +123,7 @@ const playlistBackupSchema = z
     examTag: z.string().trim().min(1).max(80),
     subject: z.string().trim().min(1).max(80),
     teacher: z.string().trim().min(1).max(80),
+    silenceThresholdDb: z.number().finite().min(-55).max(-15).nullable().optional(),
   })
   .refine((value) => Boolean(value.folderPath || value.title), {
     message: 'folderPath or title is required',
@@ -137,6 +167,7 @@ const backupSchema = z.object({
   version: z.number().int().min(1).max(10),
   exportedAt: z.string().optional(),
   profile: z.unknown().optional(),
+  appState: appStateUpdateSchema.nullable().optional(),
   playlists: z.array(playlistBackupSchema).max(5000).optional().default([]),
   progress: z.array(progressBackupSchema).max(20_000).optional().default([]),
   notes: z.array(noteBackupSchema).max(20_000).optional().default([]),
@@ -258,7 +289,8 @@ profileRouter.get('/profiles/export', async (req, res) => {
     throw new HttpError(404, 'Profile not found');
   }
 
-  const [playlists, progressRows, notes, customPlaylists] = await Promise.all([
+  const [appState, playlists, progressRows, notes, customPlaylists] = await Promise.all([
+    prisma.appState.findUnique({ where: { profileId: profile.id } }),
     prisma.playlist.findMany({
       where: { rootFolder: { isRemoved: false } },
       orderBy: { title: 'asc' },
@@ -268,6 +300,7 @@ profileRouter.get('/profiles/export', async (req, res) => {
         examTag: true,
         subject: true,
         teacher: true,
+        silenceThresholdDb: true,
       },
     }),
     prisma.videoProgress.findMany({
@@ -310,6 +343,17 @@ profileRouter.get('/profiles/export', async (req, res) => {
       avatarColor: profile.avatarColor,
       dailyGoalMins: profile.dailyGoalMins,
     },
+    appState: appState
+      ? {
+          defaultPlaybackSpeed: appState.defaultPlaybackSpeed,
+          autoplayNext: appState.autoplayNext,
+          theaterMode: appState.theaterMode,
+          skipSilenceEnabled: appState.skipSilenceEnabled,
+          skipSilenceSpeed: appState.skipSilenceSpeed,
+          skipSilenceThresholdDb: appState.skipSilenceThresholdDb,
+          skipSilenceMinMs: appState.skipSilenceMinMs,
+        }
+      : null,
     playlists,
     progress: progressRows.map((row) => ({
       ...(row.video.driveFileId ? { driveFileId: row.video.driveFileId } : {}),
@@ -441,9 +485,23 @@ profileRouter.post('/profiles/import', async (req, res) => {
         examTag: backupPlaylist.examTag,
         subject: backupPlaylist.subject,
         teacher: backupPlaylist.teacher,
+        ...(backupPlaylist.silenceThresholdDb !== undefined
+          ? { silenceThresholdDb: backupPlaylist.silenceThresholdDb }
+          : {}),
       },
     });
     playlistsMatched += 1;
+  }
+
+  let appStateImported = false;
+  const backupAppState = parsed.data.appState;
+  if (backupAppState && Object.keys(backupAppState).length > 0) {
+    await prisma.appState.upsert({
+      where: { profileId: profile.id },
+      update: backupAppState,
+      create: { profileId: profile.id, ...backupAppState },
+    });
+    appStateImported = true;
   }
 
   let unmatchedVideos = 0;
@@ -581,6 +639,7 @@ profileRouter.post('/profiles/import', async (req, res) => {
     success: true,
     profileId: profile.id,
     summary: {
+      appStateImported,
       playlistsMatched,
       playlistsUnmatched,
       progressImported,

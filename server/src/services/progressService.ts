@@ -7,11 +7,13 @@ export interface SaveProgressInput {
   videoId: string;
   lastPositionSec: number;
   watchedDeltaSec?: number;
+  silenceSavedDeltaSec?: number;
 }
 
 const AUTO_COMPLETE_RATIO = 0.92;
 const NEAR_END_SECONDS = 30;
 const MAX_WATCHED_DELTA_PER_REQUEST = 10;
+const MAX_SILENCE_SAVED_DELTA_PER_REQUEST = 30;
 
 export async function saveVideoProgress(input: SaveProgressInput) {
   const video = await prisma.video.findUnique({
@@ -39,6 +41,13 @@ export async function saveVideoProgress(input: SaveProgressInput) {
   const delta = Math.min(
     Math.max(0, Number.isFinite(input.watchedDeltaSec ?? 0) ? input.watchedDeltaSec ?? 0 : 0),
     MAX_WATCHED_DELTA_PER_REQUEST,
+  );
+  const silenceDelta = Math.min(
+    Math.max(
+      0,
+      Number.isFinite(input.silenceSavedDeltaSec ?? 0) ? input.silenceSavedDeltaSec ?? 0 : 0,
+    ),
+    MAX_SILENCE_SAVED_DELTA_PER_REQUEST,
   );
 
   const existing = await prisma.videoProgress.findUnique({
@@ -109,7 +118,7 @@ export async function saveVideoProgress(input: SaveProgressInput) {
       });
     }
 
-    if (delta > 0) {
+    if (delta > 0 || silenceDelta > 0) {
       const dateStr = localDateStr(now);
       const subject = video.playlist.subject || 'Uncategorized';
       await tx.studySession.upsert({
@@ -120,12 +129,16 @@ export async function saveVideoProgress(input: SaveProgressInput) {
             subject,
           },
         },
-        update: { watchedSecs: { increment: delta } },
+        update: {
+          ...(delta > 0 ? { watchedSecs: { increment: delta } } : {}),
+          ...(silenceDelta > 0 ? { silenceSavedSecs: { increment: silenceDelta } } : {}),
+        },
         create: {
           profileId: input.profileId,
           dateStr,
           subject,
           watchedSecs: delta,
+          silenceSavedSecs: silenceDelta,
         },
       });
     }
@@ -135,11 +148,15 @@ export async function saveVideoProgress(input: SaveProgressInput) {
       update: {
         lastOpenedPlaylistId: video.playlistId,
         lastPlayedVideoId: video.id,
+        ...(silenceDelta > 0
+          ? { totalSilenceSavedSecs: { increment: silenceDelta } }
+          : {}),
       },
       create: {
         profileId: input.profileId,
         lastOpenedPlaylistId: video.playlistId,
         lastPlayedVideoId: video.id,
+        totalSilenceSavedSecs: silenceDelta,
       },
     });
 

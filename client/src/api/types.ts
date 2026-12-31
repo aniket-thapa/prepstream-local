@@ -22,6 +22,11 @@ export interface ProfileAppState {
   defaultPlaybackSpeed: number;
   autoplayNext: boolean;
   theaterMode: boolean;
+  skipSilenceEnabled: boolean;
+  skipSilenceSpeed: number;
+  skipSilenceThresholdDb: number;
+  skipSilenceMinMs: number;
+  totalSilenceSavedSecs: number;
 }
 
 export interface ProfileDto extends ActiveProfile {
@@ -43,6 +48,7 @@ export interface UpdateProfilePayload {
 }
 
 export interface ProfileImportSummary {
+  appStateImported?: boolean;
   playlistsMatched: number;
   playlistsUnmatched: number;
   progressImported: number;
@@ -116,6 +122,7 @@ export interface PlaylistSummary {
   teacher: string;
   preferredSpeed: number;
   isPinned: boolean;
+  silenceThresholdDb: number | null;
   isOnline: boolean;
   lastOpenedAt: string | null;
   createdAt: string;
@@ -138,6 +145,7 @@ export interface UpdatePlaylistPayload {
   teacher?: string;
   preferredSpeed?: number;
   isPinned?: boolean;
+  silenceThresholdDb?: number | null;
 }
 
 export interface PlaylistFilters {
@@ -230,6 +238,7 @@ export interface VideoDetailPlaylist {
   teacher: string;
   preferredSpeed: number;
   isPinned: boolean;
+  silenceThresholdDb: number | null;
   isOnline: boolean;
   videoCount: number;
   documentCount: number;
@@ -290,6 +299,7 @@ export interface ProgressSavePayload {
   videoId: string;
   lastPositionSec: number;
   watchedDeltaSec?: number;
+  silenceSavedDeltaSec?: number;
   profileId?: string;
 }
 
@@ -525,6 +535,8 @@ export interface AnalyticsResponse {
   totalStudySec: number;
   totalHours: number;
   totalCompletedVideos: number;
+  totalSilenceSavedSecs: number;
+  todaySilenceSavedSecs: number;
   heatmap: AnalyticsHeatmapDay[];
   subjects: AnalyticsSubjectSlice[];
   generatedAt: string;

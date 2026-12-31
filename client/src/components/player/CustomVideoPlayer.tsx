@@ -28,13 +28,20 @@ import {
   VolumeX,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { api, getStoredProfileId } from '../../api/client';
 import { invalidateMediaProgressQueries } from '../../api/hooks';
 import type { ProgressResponse, VideoDetail } from '../../api/types';
+import { useSilenceSkipper } from '../../hooks/useSilenceSkipper';
 import { usePlayerStore } from '../../store/playerStore';
 import { formatSpeed, formatTime } from '../../utils/format';
 import { ABLoopBar } from './ABLoopBar';
+import {
+  DynamicSpeedPopover,
+  type SilenceSettingsPatch,
+  type SilenceSettingsView,
+} from './DynamicSpeedPopover';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SpeedMenu } from './SpeedMenu';
 
@@ -65,6 +72,8 @@ interface CustomVideoPlayerProps {
   initialPositionSec: number;
   autoPlay?: boolean;
   autoplayNext?: boolean;
+  silenceSettings: SilenceSettingsView;
+  onSilenceChange: (patch: SilenceSettingsPatch) => void;
 }
 
 type RippleKind =
@@ -82,7 +91,8 @@ type RippleKind =
   | 'theater'
   | 'note'
   | 'next'
-  | 'prev';
+  | 'prev'
+  | 'silence';
 
 interface RippleState {
   id: number;
@@ -110,6 +120,7 @@ interface PlayerActions {
   requestNote: () => void;
   goNext: () => void;
   goPrev: () => void;
+  toggleSilence: () => void;
   hasNext: boolean;
   hasPrev: boolean;
   shortcutsOpen: boolean;
@@ -205,6 +216,15 @@ function RippleContent({ ripple }: { ripple: RippleState }) {
       return <SkipForward className="h-7 w-7" aria-hidden="true" />;
     case 'prev':
       return <SkipBack className="h-7 w-7" aria-hidden="true" />;
+    case 'silence':
+      return (
+        <>
+          <Zap className="h-7 w-7" aria-hidden="true" />
+          <span className="max-w-[190px] text-center font-mono text-[10px] tabular-nums">
+            {ripple.label ?? 'Skip Silence'}
+          </span>
+        </>
+      );
     default:
       return null;
   }
@@ -225,6 +245,8 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       initialPositionSec,
       autoPlay = false,
       autoplayNext = true,
+      silenceSettings,
+      onSilenceChange,
     },
     ref,
   ) {
@@ -238,6 +260,19 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     const previousDirectRef = useRef(useDirectSource);
 
     const speed = usePlayerStore((state) => state.playbackRate);
+    const {
+      isSkipping: silenceSkipping,
+      sessionSavedSec,
+      getLiveDb,
+      consumeUnsavedDeltaSec,
+    } = useSilenceSkipper({
+      videoRef,
+      enabled: silenceSettings.enabled,
+      skipSpeed: silenceSettings.skipSpeed,
+      thresholdDb: silenceSettings.thresholdDb,
+      minSilenceMs: silenceSettings.minSilenceMs,
+      baseSpeed: speed,
+    });
 
     const [isPlaying, setIsPlaying] = useState(false);
     const isPlayingRef = useRef(false);
@@ -263,6 +298,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     const shortcutsOpenRef = useRef(false);
     shortcutsOpenRef.current = shortcutsOpen;
     const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+    const [dynamicPopoverOpen, setDynamicPopoverOpen] = useState(false);
     const [ripple, setRipple] = useState<RippleState | null>(null);
     const [endedOverlay, setEndedOverlay] = useState<{ remaining: number } | null>(null);
     const [isEnded, setIsEnded] = useState(false);
@@ -308,6 +344,10 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     nextVideoRef.current = nextVideo;
     const autoplayNextRef = useRef(autoplayNext);
     autoplayNextRef.current = autoplayNext;
+    const onSilenceChangeRef = useRef(onSilenceChange);
+    onSilenceChangeRef.current = onSilenceChange;
+    const silenceSettingsRef = useRef(silenceSettings);
+    silenceSettingsRef.current = silenceSettings;
 
     const clearHideTimer = useCallback(() => {
       if (hideTimerRef.current !== null) {
@@ -334,6 +374,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
         isPlayingRef.current &&
         !shortcutsOpenRef.current &&
         !speedMenuOpen &&
+        !dynamicPopoverOpen &&
         !endedOverlay
       ) {
         hideTimerRef.current = window.setTimeout(() => {
@@ -341,7 +382,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           hideTimerRef.current = null;
         }, 2500);
       }
-    }, [clearHideTimer, endedOverlay, speedMenuOpen]);
+    }, [clearHideTimer, dynamicPopoverOpen, endedOverlay, speedMenuOpen]);
 
     const showControls = useCallback(() => {
       setControlsVisible(true);
@@ -374,10 +415,12 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
         if (!hasLoadedRef.current) {
           return;
         }
+        const silenceSavedDeltaSec = Math.max(0, consumeUnsavedDeltaSec());
         const payload = {
           videoId: videoIdRef.current,
           lastPositionSec: Math.max(0, Number.isFinite(positionSec) ? positionSec : 0),
           watchedDeltaSec: Math.max(0, watchedDeltaSec),
+          ...(silenceSavedDeltaSec > 0 ? { silenceSavedDeltaSec } : {}),
         };
         void api
           .post<ProgressResponse>('/api/progress', payload)
@@ -393,7 +436,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           })
           .catch(() => undefined);
       },
-      [queryClient],
+      [consumeUnsavedDeltaSec, queryClient],
     );
 
     const sendBeaconProgress = useCallback(() => {
@@ -407,10 +450,12 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       const current = computeVirtualTime();
       lastKnownTimeRef.current = current;
       const delta = consumeWatchedDelta(progressAnchorRef.current !== null);
+      const silenceSavedDeltaSec = Math.max(0, consumeUnsavedDeltaSec());
       const payload = {
         videoId: videoIdRef.current,
         lastPositionSec: Math.max(0, current),
         watchedDeltaSec: delta,
+        ...(silenceSavedDeltaSec > 0 ? { silenceSavedDeltaSec } : {}),
         profileId: getStoredProfileId() ?? undefined,
       };
       const body = JSON.stringify(payload);
@@ -429,7 +474,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           keepalive: true,
         }).catch(() => undefined);
       }
-    }, [computeVirtualTime, consumeWatchedDelta]);
+    }, [computeVirtualTime, consumeUnsavedDeltaSec, consumeWatchedDelta]);
 
     const updateBufferedState = useCallback(() => {
       const el = videoRef.current;
@@ -708,8 +753,24 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       showRipple('prev');
     }, [showRipple, video.prevVideoId]);
 
+    const toggleSilence = useCallback(() => {
+      const next = !silenceSettingsRef.current.enabled;
+      onSilenceChangeRef.current({ enabled: next });
+      const base = usePlayerStore.getState().playbackRate;
+      const skip = Math.min(4, Math.max(silenceSettingsRef.current.skipSpeed, base));
+      showRipple(
+        'silence',
+        next ? `Skip Silence: ON (${formatSpeed(skip)})` : 'Skip Silence: OFF',
+      );
+      showControls();
+    }, [showControls, showRipple]);
+
     const handleSpeedMenuOpenChange = useCallback((open: boolean) => {
       setSpeedMenuOpen(open);
+    }, []);
+
+    const handleDynamicPopoverOpenChange = useCallback((open: boolean) => {
+      setDynamicPopoverOpen(open);
     }, []);
 
     useImperativeHandle(
@@ -860,18 +921,20 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           return;
         }
         const delta = consumeWatchedDelta(false);
+        const silenceSavedDeltaSec = Math.max(0, consumeUnsavedDeltaSec());
         const position = Math.max(0, lastKnownTimeRef.current);
-        if (position > 0 || delta > 0) {
+        if (position > 0 || delta > 0 || silenceSavedDeltaSec > 0) {
           void api
             .post('/api/progress', {
               videoId: videoIdRef.current,
               lastPositionSec: position,
               watchedDeltaSec: delta,
+              ...(silenceSavedDeltaSec > 0 ? { silenceSavedDeltaSec } : {}),
             })
             .catch(() => undefined);
         }
       };
-    }, [consumeWatchedDelta]);
+    }, [consumeUnsavedDeltaSec, consumeWatchedDelta]);
 
     // Seamlessly switch from live transcode to fast-start optimized MP4 when ready.
     useEffect(() => {
@@ -925,13 +988,20 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     }, [clearHideTimer, isPlaying, scheduleHide]);
 
     useEffect(() => {
-      if (shortcutsOpen || speedMenuOpen || endedOverlay) {
+      if (shortcutsOpen || speedMenuOpen || dynamicPopoverOpen || endedOverlay) {
         clearHideTimer();
         setControlsVisible(true);
       } else if (isPlayingRef.current) {
         scheduleHide();
       }
-    }, [clearHideTimer, endedOverlay, scheduleHide, shortcutsOpen, speedMenuOpen]);
+    }, [
+      clearHideTimer,
+      dynamicPopoverOpen,
+      endedOverlay,
+      scheduleHide,
+      shortcutsOpen,
+      speedMenuOpen,
+    ]);
 
     useEffect(() => {
       const onFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -998,6 +1068,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       requestNote,
       goNext,
       goPrev,
+      toggleSilence,
       hasNext: Boolean(nextVideo),
       hasPrev: Boolean(video.prevVideoId),
       shortcutsOpen: false,
@@ -1028,6 +1099,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       requestNote,
       goNext,
       goPrev,
+      toggleSilence,
       hasNext: Boolean(nextVideo),
       hasPrev: Boolean(video.prevVideoId),
       shortcutsOpen,
@@ -1176,6 +1248,11 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
         if (lower === 'b') {
           prevent();
           if (!event.repeat) actions.setLoopB();
+          return;
+        }
+        if (lower === 'd') {
+          prevent();
+          if (!event.repeat) actions.toggleSilence();
           return;
         }
         if (key === 'Escape') {
@@ -1922,6 +1999,16 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
                 speed={speed}
                 onChange={setPlaybackSpeed}
                 onOpenChange={handleSpeedMenuOpenChange}
+              />
+
+              <DynamicSpeedPopover
+                settings={silenceSettings}
+                baseSpeed={speed}
+                isSkipping={silenceSkipping}
+                sessionSavedSec={sessionSavedSec}
+                getLiveDb={getLiveDb}
+                onChange={onSilenceChange}
+                onOpenChange={handleDynamicPopoverOpenChange}
               />
 
               <button

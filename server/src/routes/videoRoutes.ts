@@ -158,6 +158,7 @@ videoRouter.get('/videos/:id', async (req, res) => {
       teacher: video.playlist.teacher,
       preferredSpeed: video.playlist.preferredSpeed,
       isPinned: video.playlist.isPinned,
+      silenceThresholdDb: video.playlist.silenceThresholdDb,
       isOnline: video.playlist.isOnline && video.playlist.rootFolder.isOnline,
       videoCount: video.playlist._count.videos,
       documentCount: video.playlist._count.documents,

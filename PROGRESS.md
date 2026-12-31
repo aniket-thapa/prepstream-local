@@ -1,9 +1,9 @@
 # PrepStream Local — Build Progress & Session Ledger
 
 ## Current Status
-- **Active Phase:** Phase 6 complete (6A + 6B) + audit-fix hardening
-- **Last Completed Task:** Session 9 — Approved Phase 6 audit fixes (Drive request timeouts, failed response-body cancellation, reconnect vs offline player states, soft-remove root/account data preservation, account-scoped `alreadyAdded`, atomic thumbnail writes, auto-sync connectivity probe)
-- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; Session 9 mocked Drive + local regression (12 groups + edge guards), timeout/cancellation checks, soft-remove/restore preservation, offline auto-sync probe, and Playwright reconnect/offline overlay smoke all passed
+- **Active Phase:** Phase 7 complete — Smart Silence Skipping / Dynamic Speed
+- **Last Completed Task:** Session 11 — Zoom-safe Dynamic Speed popover
+- **Build Health:** `npm run typecheck` clean; `npm run build` clean; Phase 7 API/UI smoke and zoomed viewport popover fit checks passed
 - **Blocking Issues:** None
 
 ## Phase Checklist
@@ -67,6 +67,15 @@
 - [x] `DriveFolderBrowserModal` (My Drive / Shared with Me tabs, search, breadcrumbs, selective folder pick)
 - [x] Courses Page `Source` filter (`All` | `Local` | `Google Drive`), Cloud badges, 1-click playlist Sync button, and Player offline fallback state
 - [x] Phase 6B verification passed (`npm run typecheck` + `npm run build` + local regression check)
+
+### Phase 7: Smart Silence Skipping ("Dynamic Speed")
+- [x] Prisma schema migration (`AppState` silence config + `totalSilenceSavedSecs`, `Playlist.silenceThresholdDb`, `StudySession.silenceSavedSecs`)
+- [x] Backend API updates (`PATCH /api/profiles/:id`, `PATCH /api/playlists/:id`, `POST /api/progress` + `/beacon`, `GET /api/analytics`, JSON export/import)
+- [x] `client/src/hooks/useSilenceSkipper.ts` (side-chain 120Hz highpass Web Audio graph, WeakMap single-bind cache, 50ms RMS dBFS hysteresis loop, mute/pause guards, exact time-saved calculation)
+- [x] `DynamicSpeedPopover.tsx` (real-time 60fps dB meter with threshold marker, 3 mic presets, threshold/speed/delay sliders, per-playlist threshold override)
+- [x] `CustomVideoPlayer.tsx` integration (`Zap` control bar button, active pulse state, `D` hotkey + ripple feedback, `?` shortcuts modal entry, session saved badge, strict `baseSpeed` separation)
+- [x] Analytics Page `"Time Saved by Skip Silence"` KPI stat card
+- [x] Phase 7 verification passed (`npm run typecheck`, `npm run build`, local API + UI smoke, offline scan, and SQLite integrity checks)
 
 ## Architecture Decisions & Drift Log
 - Pinned stable versions chosen for Phase 1: Express `5.3.0`, Prisma `6.19.3`, Zod `4.6.7`, React `19.3.1`, Vite `6.4.6`, Tailwind CSS `4.3.5` + `@tailwindcss/vite`, TypeScript `5.9.3`, TanStack Query `5.109.0`, Zustand `5.1.1`, React Router `7.18.8`, lucide-react `1.97.0`, fontsource `6.0.2`, tsx `4.23.18`, concurrently `9.2.1`.
@@ -299,3 +308,34 @@
   - Cleanup: stopped test server, restored pre-test DB backup, removed `/tmp/opencode/auditfix-*` fixtures/scripts/logs and temporary cache; verified DB baseline (profiles 2, rootFolders 0, removedRoots 0, playlists 0, videos 0, studyDocs 0, notes 0, progress 0, history 0, customPlaylists 2, customItems 0, studySessions 4, oauthConfigs 1, driveAccounts 1), PRAGMAs `wal`/`5000`/`foreign_keys=1`, ports 3456/3465 free.
 - **Known Notes:** Removed roots are soft-hidden (`isRemoved=true`) rather than cascade-deleted. Re-adding same local path or Drive folder restores existing root/playlist/videos and user data. `disconnectDriveAccount(removeRoots=true)` nulls root `driveAccountId` and deletes account; re-registering same `driveFolderId` after reconnect restores the orphaned root. Drive timeout/body-cancel and atomic thumbnail behavior apply to all Drive API/media/thumbnail fetches. Auto-sync backoff is in-memory for 5 minutes after probe failure.
 - **Next Action:** None; Phase 6 complete and audit findings resolved.
+
+### Session 10 — Phase 7 Smart Silence Skipping / Dynamic Speed
+- **Date:** 2026-12-31
+- **Goal:** Execute only Phase 7 of `PRD.md`: silence settings persistence, isolated Web Audio detection, Dynamic Speed controls, transient skip speed, saved-time accounting, and analytics KPI.
+- **Files Created:**
+  - Client: `client/src/hooks/useSilenceSkipper.ts`, `client/src/components/player/DynamicSpeedPopover.tsx`
+- **Files Modified:**
+  - Server: `server/prisma/schema.prisma`, `server/src/services/progressService.ts`, `server/src/routes/{profileRoutes,playlistRoutes,progressRoutes,analyticsRoutes,videoRoutes}.ts`
+  - Client: `client/src/api/types.ts`, `client/src/components/player/{CustomVideoPlayer,ShortcutsModal}.tsx`, `client/src/pages/{WatchPage,AnalyticsPage}.tsx`
+  - Control: `PROGRESS.md`
+- **Verification:**
+  - `npm run typecheck` — server and client passed with 0 errors.
+  - `npm run build` — Prisma client generation, Vite production build, and server TypeScript build passed. Vite emitted only existing chunk-size warning.
+  - Live API smoke on built server — health and analytics returned 200; profile silence settings PATCH persisted; playlist threshold PATCH persisted; progress and text beacon accepted silence deltas; analytics returned `totalSilenceSavedSecs` and `todaySilenceSavedSecs`; export included `appState` and `silenceThresholdDb`; import returned success; invalid speed returned 400.
+  - Playwright UI smoke — Watch page rendered Zap control; Dynamic Speed popover rendered toggle, live meter, mic presets, three sliders, and playlist override; `D` toggled state and showed ripple text; shortcut dialog listed `D`; Analytics rendered `Time Saved by Skip Silence` KPI; no console errors observed.
+  - Offline/dark scan — only intentional local `localhost` fallback URLs found; no external CDN, Google Fonts, or runtime asset URLs; light-mode scan found only intentional white player-overlay utilities.
+  - SQLite integrity — `journal_mode=wal`, `busy_timeout=5000`, `foreign_keys=1`; temporary Phase 7 root/profile data removed; port 3456 stopped and free.
+- **Known Notes:** Actual Google Drive playback was not rerun in Session 10; Phase 6 same-origin Drive proxy remains covered by Session 9 verification. Vite reports a non-blocking bundle-size warning.
+
+### Session 11 — Zoom-Safe Dynamic Speed Popover
+- **Date:** 2026-12-31
+- **Goal:** Keep Dynamic Speed controls visible and usable when browser zoom reduces available viewport space.
+- **Files Modified:**
+  - Client: `client/src/components/player/DynamicSpeedPopover.tsx`
+  - Control: `PROGRESS.md`
+- **Implementation:** Render popover through a portal outside the clipped video frame; position against trigger; choose available side; clamp height to viewport and enable internal scrolling. Reposition on window/visual viewport resize and scroll. Portal into fullscreen element when active.
+- **Verification:**
+  - `npm run typecheck` — server and client passed.
+  - `npm run build` — passed; Vite retained non-blocking bundle-size warning.
+  - Playwright viewport smoke at 1024×700 with 200% page zoom — popover stayed inside viewport bounds (`top:24`, `bottom:657`), content scrolled when needed, trigger and popover remained interactive.
+  - Temporary QA folder/video removed; pre-existing local root was untouched; test server stopped.

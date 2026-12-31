@@ -34,6 +34,13 @@ const updatePlaylistSchema = z
       .max(4, 'Speed cannot exceed 4x')
       .optional(),
     isPinned: z.boolean().optional(),
+    silenceThresholdDb: z
+      .number()
+      .finite()
+      .min(-55, 'silenceThresholdDb must be at least -55')
+      .max(-15, 'silenceThresholdDb cannot exceed -15')
+      .nullable()
+      .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field must be provided',
@@ -67,6 +74,7 @@ export interface PlaylistSummaryDto {
   teacher: string;
   preferredSpeed: number;
   isPinned: boolean;
+  silenceThresholdDb: number | null;
   isOnline: boolean;
   lastOpenedAt: string | null;
   createdAt: string;
@@ -123,6 +131,7 @@ function buildSummary(
     teacher: playlist.teacher,
     preferredSpeed: playlist.preferredSpeed,
     isPinned: playlist.isPinned,
+    silenceThresholdDb: playlist.silenceThresholdDb,
     isOnline: playlist.isOnline && playlist.rootFolder.isOnline,
     lastOpenedAt: playlist.lastOpenedAt ? playlist.lastOpenedAt.toISOString() : null,
     createdAt: playlist.createdAt.toISOString(),

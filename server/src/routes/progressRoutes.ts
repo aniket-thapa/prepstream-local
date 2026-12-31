@@ -11,6 +11,7 @@ const progressSchema = z.object({
   videoId: z.string().trim().min(1, 'videoId is required'),
   lastPositionSec: z.number().finite().min(0, 'lastPositionSec must be non-negative'),
   watchedDeltaSec: z.number().finite().min(0).max(600).optional().default(0),
+  silenceSavedDeltaSec: z.number().finite().min(0).optional().default(0),
   profileId: z.string().trim().min(1).optional(),
 });
 
@@ -67,6 +68,7 @@ async function handleProgressSave(req: Request, rawBody: unknown, allowBodyProfi
     videoId: parsed.data.videoId,
     lastPositionSec: parsed.data.lastPositionSec,
     watchedDeltaSec: parsed.data.watchedDeltaSec,
+    silenceSavedDeltaSec: parsed.data.silenceSavedDeltaSec,
   });
 
   return {

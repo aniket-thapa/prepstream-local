@@ -83,6 +83,7 @@ model Playlist {
   updatedAt         DateTime        @updatedAt
   sourceType        String          @default("LOCAL")
   driveFolderId     String?
+  silenceThresholdDb Float?
 
   videos            Video[]
   documents         StudyDocument[]
@@ -230,6 +231,7 @@ model StudySession {
   dateStr     String   // "YYYY-MM-DD" in local timezone
   subject     String   @default("Uncategorized")
   watchedSecs Float    @default(0)
+  silenceSavedSecs Float @default(0)
 
   @@unique([profileId, dateStr, subject])
   @@index([profileId, dateStr])
@@ -244,5 +246,10 @@ model AppState {
   defaultPlaybackSpeed Float    @default(1.0)
   autoplayNext         Boolean  @default(true)
   theaterMode          Boolean  @default(false)
+  skipSilenceEnabled   Boolean  @default(false)
+  skipSilenceSpeed     Float    @default(3.5)
+  skipSilenceThresholdDb Float  @default(-35.0)
+  skipSilenceMinMs     Int      @default(450)
+  totalSilenceSavedSecs Float   @default(0)
   updatedAt            DateTime @updatedAt
 }

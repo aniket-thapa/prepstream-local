@@ -25,22 +25,28 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, getStoredProfileId } from '../api/client';
 import {
   useDeleteNote,
   useOptimizeVideo,
   usePlaylist,
+  useProfiles,
   useToggleComplete,
   useUpdatePlaylist,
+  useUpdateProfile,
   useVideo,
 } from '../api/hooks';
-import type { StudyDocumentDto } from '../api/types';
+import type { ProfileAppState, StudyDocumentDto } from '../api/types';
 import { QuickNotePopover } from '../components/notes/QuickNotePopover';
 import { AddToCustomPlaylistModal } from '../components/playlist/AddToCustomPlaylistModal';
 import {
   CustomVideoPlayer,
   type CustomVideoPlayerHandle,
 } from '../components/player/CustomVideoPlayer';
+import type {
+  SilenceSettingsPatch,
+  SilenceSettingsView,
+} from '../components/player/DynamicSpeedPopover';
 import { PlaylistQueuePanel } from '../components/playlist/PlaylistQueuePanel';
 import { usePlayerStore } from '../store/playerStore';
 import { formatBytes, formatSpeed, formatTime } from '../utils/format';
@@ -87,6 +93,8 @@ export function WatchPage() {
   const playlist = playlistQuery.data;
 
   const updatePlaylist = useUpdatePlaylist();
+  const updateProfile = useUpdateProfile();
+  const profilesQuery = useProfiles();
   const optimize = useOptimizeVideo();
   const toggleComplete = useToggleComplete();
   const deleteNote = useDeleteNote();
@@ -107,8 +115,185 @@ export function WatchPage() {
   const [quickNoteTime, setQuickNoteTime] = useState<number | null>(null);
   const [optimizeError, setOptimizeError] = useState<string | null>(null);
   const [addToPlaylistOpen, setAddToPlaylistOpen] = useState(false);
+  const [silenceSettings, setSilenceSettings] = useState<SilenceSettingsView>({
+    enabled: false,
+    skipSpeed: 3.5,
+    thresholdDb: -35,
+    minSilenceMs: 450,
+    globalThresholdDb: -35,
+    playlistThresholdDb: null,
+  });
+
+  const silenceSettingsRef = useRef(silenceSettings);
+  silenceSettingsRef.current = silenceSettings;
+  const silenceLoadedKeyRef = useRef<string | null>(null);
+  const profileSilenceTimerRef = useRef<number | null>(null);
+  const pendingProfileSilenceRef = useRef<Partial<ProfileAppState>>({});
+  const playlistSilenceTimerRef = useRef<number | null>(null);
+  const pendingPlaylistSilenceRef = useRef<number | null | undefined>(undefined);
+  const updateProfileRef = useRef(updateProfile);
+  updateProfileRef.current = updateProfile;
+  const updatePlaylistRef = useRef(updatePlaylist);
+  updatePlaylistRef.current = updatePlaylist;
+  const activeProfileIdRef = useRef<string | null>(null);
 
   activePlaylistIdRef.current = playlist?.id ?? video?.playlistId ?? null;
+
+  const activeProfile = useMemo(() => {
+    const list = profilesQuery.data ?? [];
+    const storedProfileId = getStoredProfileId();
+    if (storedProfileId) {
+      const match = list.find((profile) => profile.id === storedProfileId);
+      if (match) {
+        return match;
+      }
+    }
+    return list[0] ?? null;
+  }, [profilesQuery.data]);
+  activeProfileIdRef.current = activeProfile?.id ?? null;
+
+  // Load silence settings once per profile + playlist pair.
+  useEffect(() => {
+    if (!activeProfile || !playlist) {
+      return;
+    }
+    const key = `${activeProfile.id}:${playlist.id}`;
+    if (silenceLoadedKeyRef.current === key) {
+      return;
+    }
+    silenceLoadedKeyRef.current = key;
+    const appState = activeProfile.appState;
+    const globalThreshold = appState?.skipSilenceThresholdDb ?? -35;
+    const playlistThreshold = playlist.silenceThresholdDb ?? null;
+    setSilenceSettings({
+      enabled: appState?.skipSilenceEnabled ?? false,
+      skipSpeed: appState?.skipSilenceSpeed ?? 3.5,
+      thresholdDb: playlistThreshold ?? globalThreshold,
+      minSilenceMs: appState?.skipSilenceMinMs ?? 450,
+      globalThresholdDb: globalThreshold,
+      playlistThresholdDb: playlistThreshold,
+    });
+  }, [activeProfile, playlist]);
+
+  const flushProfileSilence = useCallback(() => {
+    const patch = pendingProfileSilenceRef.current;
+    pendingProfileSilenceRef.current = {};
+    const profileId = activeProfileIdRef.current;
+    if (profileId && Object.keys(patch).length > 0) {
+      updateProfileRef.current.mutate({ id: profileId, payload: { appState: patch } });
+    }
+  }, []);
+
+  const flushPlaylistSilence = useCallback(() => {
+    const value = pendingPlaylistSilenceRef.current;
+    pendingPlaylistSilenceRef.current = undefined;
+    const playlistId = activePlaylistIdRef.current;
+    if (playlistId && value !== undefined) {
+      updatePlaylistRef.current.mutate({
+        id: playlistId,
+        payload: { silenceThresholdDb: value },
+      });
+    }
+  }, []);
+
+  const scheduleProfileSilencePatch = useCallback(
+    (patch: Partial<ProfileAppState>) => {
+      pendingProfileSilenceRef.current = {
+        ...pendingProfileSilenceRef.current,
+        ...patch,
+      };
+      if (profileSilenceTimerRef.current !== null) {
+        window.clearTimeout(profileSilenceTimerRef.current);
+      }
+      profileSilenceTimerRef.current = window.setTimeout(() => {
+        profileSilenceTimerRef.current = null;
+        flushProfileSilence();
+      }, 250);
+    },
+    [flushProfileSilence],
+  );
+
+  const schedulePlaylistSilencePatch = useCallback(
+    (value: number | null) => {
+      pendingPlaylistSilenceRef.current = value;
+      if (playlistSilenceTimerRef.current !== null) {
+        window.clearTimeout(playlistSilenceTimerRef.current);
+      }
+      playlistSilenceTimerRef.current = window.setTimeout(() => {
+        playlistSilenceTimerRef.current = null;
+        flushPlaylistSilence();
+      }, 250);
+    },
+    [flushPlaylistSilence],
+  );
+
+  const handleSilenceChange = useCallback(
+    (patch: SilenceSettingsPatch) => {
+      const prev = silenceSettingsRef.current;
+      const next: SilenceSettingsView = { ...prev };
+      const profilePatch: Partial<ProfileAppState> = {};
+      let playlistPatch: number | null | undefined;
+
+      if (patch.enabled !== undefined) {
+        next.enabled = patch.enabled;
+        profilePatch.skipSilenceEnabled = patch.enabled;
+      }
+      if (patch.skipSpeed !== undefined) {
+        const value = Math.min(4, Math.max(1.5, Math.round(patch.skipSpeed * 100) / 100));
+        next.skipSpeed = value;
+        profilePatch.skipSilenceSpeed = value;
+      }
+      if (patch.minSilenceMs !== undefined) {
+        const value = Math.min(1500, Math.max(200, Math.round(patch.minSilenceMs)));
+        next.minSilenceMs = value;
+        profilePatch.skipSilenceMinMs = value;
+      }
+      if (patch.playlistOverride === true) {
+        next.playlistThresholdDb = prev.thresholdDb;
+        playlistPatch = prev.thresholdDb;
+      } else if (patch.playlistOverride === false) {
+        next.playlistThresholdDb = null;
+        next.thresholdDb = prev.globalThresholdDb;
+        playlistPatch = null;
+      }
+      if (patch.thresholdDb !== undefined) {
+        const value = Math.min(-15, Math.max(-55, Math.round(patch.thresholdDb)));
+        next.thresholdDb = value;
+        if (prev.playlistThresholdDb !== null) {
+          next.playlistThresholdDb = value;
+          playlistPatch = value;
+        } else {
+          next.globalThresholdDb = value;
+          profilePatch.skipSilenceThresholdDb = value;
+        }
+      }
+
+      silenceSettingsRef.current = next;
+      setSilenceSettings(next);
+      if (Object.keys(profilePatch).length > 0) {
+        scheduleProfileSilencePatch(profilePatch);
+      }
+      if (playlistPatch !== undefined) {
+        schedulePlaylistSilencePatch(playlistPatch);
+      }
+    },
+    [schedulePlaylistSilencePatch, scheduleProfileSilencePatch],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (profileSilenceTimerRef.current !== null) {
+        window.clearTimeout(profileSilenceTimerRef.current);
+        profileSilenceTimerRef.current = null;
+        flushProfileSilence();
+      }
+      if (playlistSilenceTimerRef.current !== null) {
+        window.clearTimeout(playlistSilenceTimerRef.current);
+        playlistSilenceTimerRef.current = null;
+        flushPlaylistSilence();
+      }
+    };
+  }, [flushPlaylistSilence, flushProfileSilence]);
 
   const autoPlay = Boolean(
     (location.state as { autoplay?: boolean } | null)?.autoplay,
@@ -383,6 +568,8 @@ export function WatchPage() {
           initialPositionSec={initialPositionSec}
           autoPlay={autoPlay}
           autoplayNext
+          silenceSettings={silenceSettings}
+          onSilenceChange={handleSilenceChange}
         />
       </div>
       {optimizeBanner}

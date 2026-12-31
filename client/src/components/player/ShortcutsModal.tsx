@@ -31,6 +31,7 @@ const GROUPS: Array<{ title: string; items: ShortcutItem[] }> = [
       { keys: ['Shift', ','], description: 'Decrease speed by 0.25x' },
       { keys: [']'], description: 'Fine increase speed by 0.1x' },
       { keys: ['['], description: 'Fine decrease speed by 0.1x' },
+      { keys: ['D'], description: 'Toggle Smart Silence Skipping' },
     ],
   },
   {

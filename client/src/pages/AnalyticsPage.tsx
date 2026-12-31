@@ -5,6 +5,7 @@ import {
   Flame,
   Target,
   TrendingUp,
+  Zap,
 } from 'lucide-react';
 import { useAnalytics } from '../api/hooks';
 import { formatDurationShort } from '../utils/format';
@@ -15,8 +16,8 @@ function GoalRing({ percent }: { percent: number }) {
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - clamped / 100);
   return (
-    <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 110 110" className="h-28 w-28 -rotate-90">
+    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 110 110" className="h-24 w-24 -rotate-90">
         <circle cx="55" cy="55" r={radius} fill="none" stroke="var(--bg-hover)" strokeWidth="10" />
         <circle
           cx="55"
@@ -68,8 +69,8 @@ export function AnalyticsPage() {
     return (
       <div className="mx-auto max-w-6xl">
         <div className="h-8 w-40 animate-pulse rounded bg-bg-elevated" />
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((index) => (
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          {[0, 1, 2, 3, 4].map((index) => (
             <div key={index} className="h-32 animate-pulse rounded-xl bg-bg-surface" />
           ))}
         </div>
@@ -102,7 +103,7 @@ export function AnalyticsPage() {
         </p>
       </header>
 
-      <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-bg-surface p-4">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
@@ -161,6 +162,20 @@ export function AnalyticsPage() {
             {data.totalCompletedVideos}
           </p>
           <p className="mt-1 text-[11px] text-text-secondary">Marked complete across all courses</p>
+        </div>
+
+        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            <Zap className="h-3.5 w-3.5 text-status-complete" aria-hidden="true" />
+            Time Saved by Skip Silence
+          </p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
+            {formatDurationShort(data.totalSilenceSavedSecs)}{' '}
+            <span className="text-sm font-normal text-text-secondary">saved</span>
+          </p>
+          <p className="mt-1 font-mono text-[11px] tabular-nums text-text-secondary">
+            Today: {formatDurationShort(data.todaySilenceSavedSecs)} saved
+          </p>
         </div>
       </section>
 
