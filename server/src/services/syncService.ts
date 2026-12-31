@@ -7,6 +7,11 @@ import {
   VIDEO_EXTENSIONS,
 } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import {
+  computeCourseGrouping,
+  getLocalRelativeSegments,
+  sortCourseTopicsForRoot,
+} from '../utils/courseGrouping.js';
 import { naturalCompare } from '../utils/naturalSort.js';
 import { computeFileHash } from './hashService.js';
 import {
@@ -112,34 +117,58 @@ function cleanLabel(raw: string): string {
 }
 
 function inferPlaylistMetadata(root: RootFolder, folderPath: string) {
-  const title = cleanLabel(path.basename(folderPath));
   let examTag = root.defaultExam ?? 'General';
   let subject = root.defaultSubject ?? 'Uncategorized';
 
-  const relative = path.relative(path.resolve(root.absPath), path.resolve(folderPath));
-  const segments =
-    relative && !relative.startsWith('..') ? relative.split(path.sep).filter(Boolean) : [];
-
+  const segments = getLocalRelativeSegments(root.absPath, folderPath);
   if (segments.length >= 2) {
     if (!root.defaultExam) {
-      examTag = cleanLabel(segments[0]);
+      examTag = cleanLabel(segments[0] ?? '') || examTag;
     }
     if (!root.defaultSubject) {
-      subject = cleanLabel(segments[segments.length - 2]);
+      subject = cleanLabel(segments[segments.length - 2] ?? '') || subject;
     }
   }
 
-  return { title, examTag, subject };
+  return { examTag, subject };
 }
 
-async function ensurePlaylist(root: RootFolder, folderPath: string): Promise<Playlist> {
+async function ensurePlaylist(root: RootFolder, folderPath: string): Promise<Playlist | null> {
   const resolved = path.resolve(folderPath);
+  const grouping = computeCourseGrouping(
+    root,
+    getLocalRelativeSegments(root.absPath, resolved),
+  );
   const existing = await prisma.playlist.findUnique({ where: { folderPath: resolved } });
   if (existing) {
-    if (!existing.isOnline) {
+    if (existing.rootFolderId !== root.id) {
+      console.warn(
+        `[sync] Skipping ${resolved}: playlist ${existing.id} belongs to another registered root`,
+      );
+      return null;
+    }
+    const preserveTitle = existing.titleOverridden && existing.title.trim().length > 0;
+    const preserveCourseTitle =
+      existing.courseTitleOverridden && existing.courseTitle.trim().length > 0;
+    const nextCourseTitle = preserveCourseTitle
+      ? existing.courseTitle
+      : grouping.courseTitle;
+    const needsGroupingUpdate =
+      existing.courseKey !== grouping.courseKey ||
+      !nextCourseTitle.trim() ||
+      existing.courseTitle !== nextCourseTitle ||
+      existing.relativePath !== grouping.relativePath;
+    const nextTitle = preserveTitle ? existing.title : grouping.topicTitle;
+    if (!existing.isOnline || existing.courseTitle !== nextCourseTitle || needsGroupingUpdate || nextTitle !== existing.title) {
       return prisma.playlist.update({
         where: { id: existing.id },
-        data: { isOnline: true },
+        data: {
+          isOnline: true,
+          courseKey: grouping.courseKey,
+          courseTitle: nextCourseTitle,
+          relativePath: grouping.relativePath,
+          title: nextTitle,
+        },
       });
     }
     return existing;
@@ -150,11 +179,14 @@ async function ensurePlaylist(root: RootFolder, folderPath: string): Promise<Pla
     data: {
       rootFolderId: root.id,
       folderPath: resolved,
-      title: metadata.title,
+      title: grouping.topicTitle,
       examTag: metadata.examTag,
       subject: metadata.subject,
-      teacher: 'Unknown',
+      teacher: root.defaultTeacher?.trim() || 'Unknown',
       isOnline: true,
+      courseKey: grouping.courseKey,
+      courseTitle: grouping.courseTitle,
+      relativePath: grouping.relativePath,
     },
   });
 }
@@ -164,7 +196,11 @@ interface WalkResult {
   docFiles: string[];
 }
 
-async function walkDirectory(dirPath: string, result: WalkResult): Promise<void> {
+async function walkDirectory(
+  dirPath: string,
+  result: WalkResult,
+  skipDirs?: Set<string>,
+): Promise<void> {
   let entries: fs.Dirent[];
   try {
     entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
@@ -186,7 +222,10 @@ async function walkDirectory(dirPath: string, result: WalkResult): Promise<void>
       if (IGNORED_DIRECTORY_NAMES.has(entry.name)) {
         continue;
       }
-      await walkDirectory(fullPath, result);
+      if (skipDirs?.has(path.resolve(fullPath))) {
+        continue;
+      }
+      await walkDirectory(fullPath, result, skipDirs);
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
       if (VIDEO_EXTENSIONS.has(ext)) {
@@ -472,8 +511,13 @@ async function syncRootFolder(root: RootFolder): Promise<void> {
     data: { isOnline: true },
   });
 
+  const otherLocalRoots = await prisma.rootFolder.findMany({
+    where: { sourceType: 'LOCAL', isRemoved: false, id: { not: root.id } },
+    select: { absPath: true },
+  });
+  const nestedRootDirs = new Set(otherLocalRoots.map((item) => path.resolve(item.absPath)));
   const walk: WalkResult = { videoFiles: [], docFiles: [] };
-  await walkDirectory(rootAbs, walk);
+  await walkDirectory(rootAbs, walk, nestedRootDirs);
 
   // Group videos by their containing directory; every such directory is a playlist.
   const videosByDir = new Map<string, string[]>();
@@ -508,6 +552,9 @@ async function syncRootFolder(root: RootFolder): Promise<void> {
 
   for (const [dirPath, filePaths] of videosByDir) {
     const playlist = await ensurePlaylist(root, dirPath);
+    if (!playlist) {
+      continue;
+    }
     playlistsByDir.set(dirPath, playlist);
     scannedPlaylistDirs.add(path.resolve(dirPath));
 
@@ -586,6 +633,8 @@ async function syncRootFolder(root: RootFolder): Promise<void> {
       });
     }
   }
+
+  await sortCourseTopicsForRoot(root.id);
 
   await prisma.rootFolder.update({
     where: { id: root.id },

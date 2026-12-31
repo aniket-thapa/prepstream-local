@@ -19,6 +19,8 @@ export interface RootFolderDto {
   driveAccountEmail: string | null;
   driveFolderId: string | null;
   autoSyncIntervalMins: number;
+  folderMode: string;
+  defaultTeacher: string;
   playlistCount: number;
   videoCount: number;
 }
@@ -43,6 +45,8 @@ export function toRootFolderDto(folder: RootFolderWithPlaylists): RootFolderDto 
     driveAccountEmail: folder.driveAccount?.email ?? null,
     driveFolderId: folder.driveFolderId,
     autoSyncIntervalMins: folder.autoSyncIntervalMins,
+    folderMode: folder.folderMode,
+    defaultTeacher: folder.defaultTeacher,
     playlistCount: folder.playlists.length,
     videoCount: folder.playlists.reduce((sum, playlist) => sum + playlist._count.videos, 0),
   };

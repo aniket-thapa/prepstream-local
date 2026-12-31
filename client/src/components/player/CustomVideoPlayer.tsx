@@ -62,7 +62,8 @@ export interface PlayerNoteMarker {
 interface CustomVideoPlayerProps {
   video: VideoDetail;
   notes: PlayerNoteMarker[];
-  nextVideo: { id: string; title: string } | null;
+  nextVideo: { id: string; title: string; topicTitle?: string } | null;
+  prevVideo: { id: string; title: string; topicTitle?: string } | null;
   onNext: (autoplay: boolean) => void;
   onPrev: () => void;
   onSpeedChange: (speed: number) => void;
@@ -236,6 +237,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       video,
       notes,
       nextVideo,
+      prevVideo,
       onNext,
       onPrev,
       onSpeedChange,
@@ -342,6 +344,8 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     onToggleTheaterRef.current = onToggleTheater;
     const nextVideoRef = useRef(nextVideo);
     nextVideoRef.current = nextVideo;
+    const prevVideoRef = useRef(prevVideo);
+    prevVideoRef.current = prevVideo;
     const autoplayNextRef = useRef(autoplayNext);
     autoplayNextRef.current = autoplayNext;
     const onSilenceChangeRef = useRef(onSilenceChange);
@@ -748,10 +752,10 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     }, [showRipple]);
 
     const goPrev = useCallback(() => {
-      if (!video.prevVideoId) return;
+      if (!prevVideoRef.current) return;
       onPrevRef.current();
       showRipple('prev');
-    }, [showRipple, video.prevVideoId]);
+    }, [showRipple]);
 
     const toggleSilence = useCallback(() => {
       const next = !silenceSettingsRef.current.enabled;
@@ -1070,7 +1074,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       goPrev,
       toggleSilence,
       hasNext: Boolean(nextVideo),
-      hasPrev: Boolean(video.prevVideoId),
+      hasPrev: Boolean(prevVideo),
       shortcutsOpen: false,
       hasLoop: false,
     });
@@ -1101,7 +1105,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       goPrev,
       toggleSilence,
       hasNext: Boolean(nextVideo),
-      hasPrev: Boolean(video.prevVideoId),
+      hasPrev: Boolean(prevVideo),
       shortcutsOpen,
       hasLoop: loopA !== null,
     };
@@ -1748,12 +1752,25 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
                 </span>
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                  Up next in {remainingToNext}s
-                </p>
-                <p className="mt-1 text-sm font-semibold leading-snug text-text-primary line-clamp-2">
-                  {nextVideo.title}
-                </p>
+                {nextVideo.topicTitle ? (
+                  <>
+                    <p className="text-[11px] font-medium leading-snug text-accent-primary line-clamp-2">
+                      Up Next • {nextVideo.topicTitle} — {nextVideo.title}
+                    </p>
+                    <p className="mt-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                      Auto-playing in {remainingToNext}s
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                      Up next in {remainingToNext}s
+                    </p>
+                    <p className="mt-1 text-sm font-semibold leading-snug text-text-primary line-clamp-2">
+                      {nextVideo.title}
+                    </p>
+                  </>
+                )}
                 <div className="mt-3 flex items-center gap-2">
                   <button
                     type="button"
@@ -1916,7 +1933,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
             <button
               type="button"
               onClick={goPrev}
-              disabled={!video.prevVideoId}
+              disabled={!prevVideo}
               aria-label="Previous lecture"
               title="Previous lecture (Shift+P)"
               className="hidden h-8 w-8 items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35 sm:flex"

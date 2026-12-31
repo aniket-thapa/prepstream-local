@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { api, getStoredProfileId } from '../api/client';
 import {
+  useCustomPlaylists,
   useDeleteNote,
   useOptimizeVideo,
   usePlaylist,
@@ -37,6 +38,7 @@ import {
   useVideo,
 } from '../api/hooks';
 import type { ProfileAppState, StudyDocumentDto } from '../api/types';
+import { CourseTopicSwitcher } from '../components/course/CourseTopicSwitcher';
 import { QuickNotePopover } from '../components/notes/QuickNotePopover';
 import { AddToCustomPlaylistModal } from '../components/playlist/AddToCustomPlaylistModal';
 import {
@@ -91,6 +93,27 @@ export function WatchPage() {
   const video = videoQuery.data;
   const playlistQuery = usePlaylist(video?.playlistId);
   const playlist = playlistQuery.data;
+  const customPlaylistId = searchParams.get('customPlaylist');
+  const customPlaylistsQuery = useCustomPlaylists();
+  const activeCustomPlaylist = useMemo(() => {
+    if (!customPlaylistId || !video) {
+      return null;
+    }
+    const found = (customPlaylistsQuery.data ?? []).find(
+      (item) => item.id === customPlaylistId,
+    );
+    if (!found || !found.items.some((item) => item.videoId === video.id)) {
+      return null;
+    }
+    return found;
+  }, [customPlaylistId, customPlaylistsQuery.data, video]);
+  const customQueueItems = useMemo(
+    () =>
+      activeCustomPlaylist
+        ? activeCustomPlaylist.items.filter((item) => !item.video.isMissing)
+        : [],
+    [activeCustomPlaylist],
+  );
 
   const updatePlaylist = useUpdatePlaylist();
   const updateProfile = useUpdateProfile();
@@ -397,34 +420,100 @@ export function WatchPage() {
   }, [searchParams, video]);
 
   const nextVideo = useMemo(() => {
-    if (!video?.nextVideoId) {
+    if (!video) {
       return null;
     }
-    const next = playlist?.videos.find((item) => item.id === video.nextVideoId);
+    if (activeCustomPlaylist) {
+      const index = customQueueItems.findIndex((item) => item.videoId === video.id);
+      const nextItem = index >= 0 ? customQueueItems[index + 1] : undefined;
+      if (!nextItem) {
+        return null;
+      }
+      return {
+        id: nextItem.videoId,
+        title: nextItem.video.title,
+        topicTitle: undefined,
+      };
+    }
+    const targetId = video.nextCourseVideoId ?? video.nextVideoId ?? null;
+    if (!targetId) {
+      return null;
+    }
+    const courseNeighbor =
+      video.nextCourseVideo && video.nextCourseVideo.id === targetId
+        ? video.nextCourseVideo
+        : null;
+    const next = playlist?.videos.find((item) => item.id === targetId);
+    const currentTopic = video.courseTopics.find((topic) => topic.id === video.playlistId);
+    const crossTopic = Boolean(
+      courseNeighbor &&
+        courseNeighbor.topicTitle &&
+        courseNeighbor.topicTitle !== currentTopic?.title &&
+        courseNeighbor.id !== video.nextVideoId,
+    );
     return {
-      id: video.nextVideoId,
-      title: next?.title ?? 'Next lecture',
+      id: targetId,
+      title: courseNeighbor?.title ?? next?.title ?? 'Next lecture',
+      topicTitle: crossTopic ? (courseNeighbor?.topicTitle ?? undefined) : undefined,
     };
-  }, [playlist?.videos, video?.nextVideoId]);
+  }, [activeCustomPlaylist, customQueueItems, playlist?.videos, video]);
+
+  const prevVideo = useMemo(() => {
+    if (!video) {
+      return null;
+    }
+    if (activeCustomPlaylist) {
+      const index = customQueueItems.findIndex((item) => item.videoId === video.id);
+      const prevItem = index > 0 ? customQueueItems[index - 1] : undefined;
+      if (!prevItem) {
+        return null;
+      }
+      return {
+        id: prevItem.videoId,
+        title: prevItem.video.title,
+        topicTitle: undefined,
+      };
+    }
+    const targetId = video.prevCourseVideoId ?? video.prevVideoId ?? null;
+    if (!targetId) {
+      return null;
+    }
+    const courseNeighbor =
+      video.prevCourseVideo && video.prevCourseVideo.id === targetId
+        ? video.prevCourseVideo
+        : null;
+    const prev = playlist?.videos.find((item) => item.id === targetId);
+    return {
+      id: targetId,
+      title: courseNeighbor?.title ?? prev?.title ?? 'Previous lecture',
+      topicTitle: courseNeighbor?.topicTitle,
+    };
+  }, [activeCustomPlaylist, customQueueItems, playlist?.videos, video]);
+
+  const customQueueQuery = activeCustomPlaylist
+    ? `?customPlaylist=${encodeURIComponent(activeCustomPlaylist.id)}`
+    : '';
 
   const handleNext = useCallback(
     (autoplay: boolean) => {
-      const nextId = videoQuery.data?.nextVideoId;
+      const nextId = nextVideo?.id ?? null;
       if (!nextId) {
         return;
       }
-      navigate(`/watch/${nextId}`, { state: autoplay ? { autoplay: true } : undefined });
+      navigate(`/watch/${nextId}${customQueueQuery}`, {
+        state: autoplay ? { autoplay: true } : undefined,
+      });
     },
-    [navigate, videoQuery.data?.nextVideoId],
+    [customQueueQuery, navigate, nextVideo],
   );
 
   const handlePrev = useCallback(() => {
-    const prevId = videoQuery.data?.prevVideoId;
+    const prevId = prevVideo?.id ?? null;
     if (!prevId) {
       return;
     }
-    navigate(`/watch/${prevId}`, { state: { autoplay: true } });
-  }, [navigate, videoQuery.data?.prevVideoId]);
+    navigate(`/watch/${prevId}${customQueueQuery}`, { state: { autoplay: true } });
+  }, [customQueueQuery, navigate, prevVideo]);
 
   const handleRequestNote = useCallback((timestampSec: number) => {
     setQuickNoteTime(timestampSec);
@@ -559,6 +648,7 @@ export function WatchPage() {
           video={video}
           notes={video.notes}
           nextVideo={nextVideo}
+          prevVideo={prevVideo}
           onNext={handleNext}
           onPrev={handlePrev}
           onSpeedChange={handleSpeedChange}
@@ -925,6 +1015,18 @@ export function WatchPage() {
     </section>
   );
 
+  const currentTopicTitle =
+    video.courseTopics.find((topic) => topic.id === playlist.id)?.title ?? playlist.title;
+
+  const courseSwitcher = (
+    <CourseTopicSwitcher
+      courseKey={video.courseKey || playlist.courseKey}
+      courseTitle={video.courseTitle || playlist.courseTitle || playlist.title}
+      currentTopicTitle={currentTopicTitle}
+      topics={video.courseTopics}
+    />
+  );
+
   const sidePanel =
     pdfSplitOpen && selectedDoc ? (
       <div className="flex h-[calc(100vh-6.5rem)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-bg-surface">
@@ -980,6 +1082,7 @@ export function WatchPage() {
         playlist={playlist}
         currentVideoId={video.id}
         activeSpeed={activeSpeed}
+        customPlaylist={activeCustomPlaylist}
       />
     );
 
@@ -1003,7 +1106,10 @@ export function WatchPage() {
               {actionSection}
               {tabsSection}
             </div>
-            <div className="min-w-0 xl:sticky xl:top-20">{sidePanel}</div>
+            <div className="min-w-0 space-y-3 xl:sticky xl:top-20">
+              {courseSwitcher}
+              {sidePanel}
+            </div>
           </div>
         </div>
       ) : (
@@ -1013,7 +1119,10 @@ export function WatchPage() {
             {actionSection}
             {tabsSection}
           </div>
-          <div className="min-w-0 xl:sticky xl:top-20">{sidePanel}</div>
+          <div className="min-w-0 space-y-3 xl:sticky xl:top-20">
+            {courseSwitcher}
+            {sidePanel}
+          </div>
         </div>
       )}
 

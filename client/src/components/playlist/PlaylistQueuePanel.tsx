@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Cloud, ListVideo, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { useSyncDrivePlaylist, useToggleComplete } from '../../api/hooks';
-import type { PlaylistDetail, PlaylistVideo } from '../../api/types';
+import type { CustomPlaylistDto, PlaylistDetail, PlaylistVideo } from '../../api/types';
 import { formatSpeed } from '../../utils/format';
 import { RemainingTimeBadge } from './RemainingTimeBadge';
 import { VideoRow } from './VideoRow';
@@ -10,12 +10,14 @@ interface PlaylistQueuePanelProps {
   playlist: PlaylistDetail;
   currentVideoId: string;
   activeSpeed: number;
+  customPlaylist?: CustomPlaylistDto | null;
 }
 
 export function PlaylistQueuePanel({
   playlist,
   currentVideoId,
   activeSpeed,
+  customPlaylist = null,
 }: PlaylistQueuePanelProps) {
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -23,9 +25,46 @@ export function PlaylistQueuePanel({
   const activeRowRef = useRef<HTMLDivElement>(null);
   const toggleComplete = useToggleComplete();
   const syncDrivePlaylist = useSyncDrivePlaylist();
-  const isDrive = playlist.sourceType === 'GDRIVE';
+  const isDrive = !customPlaylist && playlist.sourceType === 'GDRIVE';
 
-  const videos = playlist.videos;
+  const customVideos = useMemo<PlaylistVideo[]>(() => {
+    if (!customPlaylist) {
+      return [];
+    }
+    return customPlaylist.items
+      .filter((item) => !item.video.isMissing)
+      .map((item) => ({
+        id: item.videoId,
+        playlistId: item.video.playlistId,
+        sourceType: 'LOCAL',
+        title: item.video.title,
+        fileName: item.video.fileName,
+        fileSizeBytes: 0,
+        durationSec: item.video.durationSec,
+        width: null,
+        height: null,
+        videoCodec: null,
+        audioCodec: null,
+        containerFormat: null,
+        isBrowserCompatible: item.video.isBrowserCompatible,
+        thumbnailPath: item.video.thumbnailPath,
+        sortOrder: item.sortOrder,
+        isMissing: item.video.isMissing,
+        createdAt: item.addedAt,
+        updatedAt: item.addedAt,
+        progress: item.video.progress,
+        noteCount: 0,
+      }));
+  }, [customPlaylist]);
+
+  const videos = customPlaylist ? customVideos : playlist.videos;
+  const queueTitle = customPlaylist ? customPlaylist.title : playlist.title;
+  const linkSearch = customPlaylist
+    ? `?customPlaylist=${encodeURIComponent(customPlaylist.id)}`
+    : '';
+  const queueMeta = customPlaylist
+    ? `${videos.length} ${videos.length === 1 ? 'lecture' : 'lectures'} · Virtual playlist`
+    : `${playlist.subject} · ${playlist.teacher}`;
 
   const handleToggleComplete = useCallback(
     (video: PlaylistVideo) => {
@@ -83,7 +122,7 @@ export function PlaylistQueuePanel({
     } else if (nodeRect.bottom > containerRect.bottom - 8) {
       container.scrollTop += nodeRect.bottom - containerRect.bottom + 8;
     }
-  }, [currentVideoId, filteredVideos.length, playlist.id]);
+  }, [currentVideoId, customPlaylist?.id, filteredVideos.length, playlist.id]);
 
   return (
     <section
@@ -99,9 +138,9 @@ export function PlaylistQueuePanel({
             </p>
             <h2
               className="mt-1 text-sm font-semibold leading-snug text-text-primary line-clamp-2"
-              title={playlist.title}
+              title={queueTitle}
             >
-              {playlist.title}
+              {queueTitle}
             </h2>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -131,7 +170,7 @@ export function PlaylistQueuePanel({
               </>
             )}
             <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-text-secondary">
-              {playlist.examTag}
+              {customPlaylist ? 'Virtual' : playlist.examTag}
             </span>
           </div>
         </div>
@@ -144,7 +183,7 @@ export function PlaylistQueuePanel({
         )}
 
         <p className="mt-1.5 truncate text-[11px] text-text-muted">
-          {playlist.subject} · {playlist.teacher}
+          {queueMeta}
         </p>
 
         <div className="mt-3">
@@ -216,6 +255,7 @@ export function PlaylistQueuePanel({
               <VideoRow
                 video={video}
                 isActive={video.id === currentVideoId}
+                linkSearch={linkSearch}
                 onToggleComplete={handleToggleComplete}
                 completing={
                   toggleComplete.isPending &&

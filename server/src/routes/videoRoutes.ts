@@ -69,8 +69,8 @@ videoRouter.get('/videos/:id', async (req, res) => {
 
   const [playlistVideos, progress, notes, documents] = await Promise.all([
     prisma.video.findMany({
-      where: { playlistId: video.playlistId },
-      select: { id: true, fileName: true, sortOrder: true },
+      where: { playlistId: video.playlistId, isMissing: false },
+      select: { id: true, title: true, fileName: true, sortOrder: true },
     }),
     profile
       ? prisma.videoProgress.findUnique({
@@ -102,6 +102,103 @@ videoRouter.get('/videos/:id', async (req, res) => {
     naturalCompare(a.fileName, b.fileName),
   );
   const optimization = getOptimizationState(video);
+
+  const courseKey = video.playlist.courseKey || '';
+  const topicRows = await prisma.playlist.findMany({
+    where: courseKey
+      ? { courseKey, rootFolder: { isRemoved: false } }
+      : { id: video.playlistId },
+    select: {
+      id: true,
+      title: true,
+      courseKey: true,
+      courseTitle: true,
+      relativePath: true,
+      sortOrder: true,
+      sourceType: true,
+      videos: {
+        where: { isMissing: false },
+        select: {
+          id: true,
+          title: true,
+          fileName: true,
+          sortOrder: true,
+        },
+      },
+    },
+  });
+  const sortedTopics = [...topicRows].sort(
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      naturalCompare(a.relativePath, b.relativePath) ||
+      naturalCompare(a.title, b.title) ||
+      a.id.localeCompare(b.id),
+  );
+  const sortedTopicVideos = sortedTopics.map((topic) => ({
+    topic,
+    videos: [...topic.videos].sort(
+      (a, b) => naturalCompare(a.fileName, b.fileName) || a.sortOrder - b.sortOrder,
+    ),
+  }));
+  const courseVideoIds = sortedTopicVideos.flatMap((entry) =>
+    entry.videos.map((item) => item.id),
+  );
+  const courseProgressRows =
+    profile && courseVideoIds.length > 0
+      ? await prisma.videoProgress.findMany({
+          where: { profileId: profile.id, videoId: { in: courseVideoIds } },
+        })
+      : [];
+  const courseProgressByVideoId = new Map(
+    courseProgressRows.map((row) => [row.videoId, row]),
+  );
+
+  const courseTopics = sortedTopicVideos.map(({ topic, videos: topicVideos }) => {
+    let completedCount = 0;
+    let resumeVideoId: string | null = null;
+    let resumeUpdatedAt = '';
+    for (const item of topicVideos) {
+      const itemProgress = courseProgressByVideoId.get(item.id);
+      if (!itemProgress) {
+        continue;
+      }
+      if (itemProgress.isCompleted) {
+        completedCount += 1;
+      }
+      const updatedAt = itemProgress.updatedAt.toISOString();
+      if (itemProgress.lastPositionSec > 0 && updatedAt > resumeUpdatedAt) {
+        resumeUpdatedAt = updatedAt;
+        resumeVideoId = item.id;
+      }
+    }
+    const firstVideoId = topicVideos[0]?.id ?? null;
+    return {
+      id: topic.id,
+      title: topic.title,
+      relativePath: topic.relativePath,
+      courseKey: topic.courseKey,
+      courseTitle: topic.courseTitle,
+      sortOrder: topic.sortOrder,
+      sourceType: topic.sourceType,
+      videoCount: topicVideos.length,
+      completedCount,
+      firstVideoId,
+      resumeVideoId: resumeVideoId ?? firstVideoId,
+      isCurrent: topic.id === video.playlistId,
+    };
+  });
+
+  const flatCourseVideos = sortedTopicVideos.flatMap(({ topic, videos: topicVideos }) =>
+    topicVideos.map((item) => ({
+      id: item.id,
+      title: item.title,
+      topicId: topic.id,
+      topicTitle: topic.title,
+    })),
+  );
+  const flatIndex = flatCourseVideos.findIndex((item) => item.id === video.id);
+  const nextCourseEntry = flatIndex >= 0 ? flatCourseVideos[flatIndex + 1] ?? null : null;
+  const prevCourseEntry = flatIndex > 0 ? flatCourseVideos[flatIndex - 1] ?? null : null;
 
   res.json({
     id: video.id,
@@ -159,6 +256,10 @@ videoRouter.get('/videos/:id', async (req, res) => {
       preferredSpeed: video.playlist.preferredSpeed,
       isPinned: video.playlist.isPinned,
       silenceThresholdDb: video.playlist.silenceThresholdDb,
+      courseKey: video.playlist.courseKey,
+      courseTitle: video.playlist.courseTitle,
+      relativePath: video.playlist.relativePath,
+      sortOrder: video.playlist.sortOrder,
       isOnline: video.playlist.isOnline && video.playlist.rootFolder.isOnline,
       videoCount: video.playlist._count.videos,
       documentCount: video.playlist._count.documents,
@@ -175,6 +276,25 @@ videoRouter.get('/videos/:id', async (req, res) => {
     })),
     nextVideoId,
     prevVideoId,
+    courseKey,
+    courseTitle: video.playlist.courseTitle || video.playlist.title,
+    courseTopics,
+    nextCourseVideoId: nextCourseEntry?.id ?? null,
+    prevCourseVideoId: prevCourseEntry?.id ?? null,
+    nextCourseVideo: nextCourseEntry
+      ? {
+          id: nextCourseEntry.id,
+          title: nextCourseEntry.title,
+          topicTitle: nextCourseEntry.topicTitle,
+        }
+      : null,
+    prevCourseVideo: prevCourseEntry
+      ? {
+          id: prevCourseEntry.id,
+          title: prevCourseEntry.title,
+          topicTitle: prevCourseEntry.topicTitle,
+        }
+      : null,
   });
 });
 

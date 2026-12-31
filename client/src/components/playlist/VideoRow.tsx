@@ -7,6 +7,7 @@ import { formatTime } from '../../utils/format';
 interface VideoRowProps {
   video: PlaylistVideo;
   isActive: boolean;
+  linkSearch?: string;
   onToggleComplete?: (video: PlaylistVideo) => void;
   completing?: boolean;
 }
@@ -14,6 +15,7 @@ interface VideoRowProps {
 export const VideoRow = memo(function VideoRow({
   video,
   isActive,
+  linkSearch = '',
   onToggleComplete,
   completing = false,
 }: VideoRowProps) {
@@ -34,7 +36,7 @@ export const VideoRow = memo(function VideoRow({
       }`}
     >
       <Link
-        to={`/watch/${video.id}`}
+        to={`/watch/${video.id}${linkSearch}`}
         aria-current={isActive ? 'true' : undefined}
         className="flex min-w-0 flex-1 gap-2.5 p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
       >

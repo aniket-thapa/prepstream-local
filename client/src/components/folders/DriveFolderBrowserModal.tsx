@@ -17,7 +17,7 @@ import {
   useDriveFolderBrowse,
   useFolders,
 } from '../../api/hooks';
-import type { DriveFolderBrowseItem } from '../../api/types';
+import type { DriveFolderBrowseItem, FolderMode } from '../../api/types';
 
 interface DriveFolderBrowserModalProps {
   open: boolean;
@@ -54,6 +54,8 @@ export function DriveFolderBrowserModal({
   const [folderName, setFolderName] = useState('');
   const [exam, setExam] = useState('');
   const [subject, setSubject] = useState('');
+  const [teacher, setTeacher] = useState('');
+  const [folderMode, setFolderMode] = useState<FolderMode>('SINGLE_COURSE');
 
   const foldersQuery = useFolders();
   const currentFolder = crumbs[crumbs.length - 1] ?? {
@@ -86,6 +88,8 @@ export function DriveFolderBrowserModal({
     setFolderName('');
     setExam('');
     setSubject('');
+    setTeacher('');
+    setFolderMode('SINGLE_COURSE');
     addDriveFolder.reset();
     // Reset the wizard only when the modal transitions to open or the account changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,6 +192,8 @@ export function DriveFolderBrowserModal({
         name: folderName.trim() || cleanFolderName(selectedFolder.name),
         defaultExam: exam.trim() || undefined,
         defaultSubject: subject.trim() || undefined,
+        defaultTeacher: teacher.trim() || undefined,
+        folderMode,
       },
       {
         onSuccess: () => {
@@ -486,6 +492,50 @@ export function DriveFolderBrowserModal({
               </div>
 
               <div>
+                <p className="text-xs font-medium text-text-secondary">Course grouping</p>
+                <div
+                  role="group"
+                  aria-label="Course grouping mode"
+                  className="mt-1.5 grid grid-cols-2 gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setFolderMode('SINGLE_COURSE')}
+                    aria-pressed={folderMode === 'SINGLE_COURSE'}
+                    className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                      folderMode === 'SINGLE_COURSE'
+                        ? 'border-accent-primary bg-accent-primary/10'
+                        : 'border-border-subtle bg-bg-surface hover:bg-bg-hover'
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold text-text-primary">
+                      Single Course
+                    </span>
+                    <span className="mt-0.5 block text-[10px] leading-snug text-text-secondary">
+                      Subfolders become topics inside one course
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFolderMode('MULTI_COURSE')}
+                    aria-pressed={folderMode === 'MULTI_COURSE'}
+                    className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                      folderMode === 'MULTI_COURSE'
+                        ? 'border-accent-primary bg-accent-primary/10'
+                        : 'border-border-subtle bg-bg-surface hover:bg-bg-hover'
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold text-text-primary">
+                      Multi-Course Library
+                    </span>
+                    <span className="mt-0.5 block text-[10px] leading-snug text-text-secondary">
+                      Each direct subfolder becomes its own course
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <label htmlFor="drive-folder-exam" className="block text-xs font-medium text-text-secondary">
                   Default exam <span className="text-text-muted">(optional)</span>
                 </label>
@@ -527,6 +577,21 @@ export function DriveFolderBrowserModal({
                   onChange={(event) => setSubject(event.target.value)}
                   maxLength={80}
                   placeholder="e.g. Polity, Quant, Reasoning"
+                  className="mt-1.5 w-full rounded-lg border border-border-subtle bg-bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="drive-folder-teacher" className="block text-xs font-medium text-text-secondary">
+                  Default teacher <span className="text-text-muted">(optional)</span>
+                </label>
+                <input
+                  id="drive-folder-teacher"
+                  type="text"
+                  value={teacher}
+                  onChange={(event) => setTeacher(event.target.value)}
+                  maxLength={120}
+                  placeholder="e.g. Gagan Sir"
                   className="mt-1.5 w-full rounded-lg border border-border-subtle bg-bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
                 />
               </div>

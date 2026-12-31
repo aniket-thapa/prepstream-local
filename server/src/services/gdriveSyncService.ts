@@ -3,6 +3,12 @@ import path from 'node:path';
 import type { GoogleDriveAccount, Playlist, RootFolder } from '@prisma/client';
 import { DOCUMENT_EXTENSIONS, THUMB_DIR, VIDEO_EXTENSIONS } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import {
+  cleanCourseLabel,
+  computeCourseGrouping,
+  hasValidStoredDriveSegments,
+  sortCourseTopicsForRoot,
+} from '../utils/courseGrouping.js';
 import { HttpError } from '../utils/httpError.js';
 import { naturalCompare } from '../utils/naturalSort.js';
 import { resolveWithinRoot } from '../utils/pathSafety.js';
@@ -550,7 +556,6 @@ function inferDrivePlaylistMetadata(
   node: DriveFolderNode,
   folders: Map<string, DriveFolderNode>,
 ) {
-  const title = cleanLabel(node.name);
   let examTag = root.defaultExam ?? 'General';
   let subject = root.defaultSubject ?? 'Uncategorized';
   const segments = getRelativeFolderSegments(node.id, folders, root.driveFolderId ?? node.id);
@@ -562,23 +567,75 @@ function inferDrivePlaylistMetadata(
       subject = cleanLabel(segments[segments.length - 2] ?? '') || subject;
     }
   }
-  return { title, examTag, subject };
+  return { examTag, subject };
 }
 
 async function ensureDrivePlaylist(
   root: RootFolder,
   node: DriveFolderNode,
   folders: Map<string, DriveFolderNode>,
-): Promise<Playlist> {
+): Promise<Playlist | null> {
   const accountId = root.driveAccountId ?? '';
   const folderPath = driveVirtualPath(accountId, node.id);
-  const existing = await prisma.playlist.findUnique({ where: { folderPath } });
+  const segments = getRelativeFolderSegments(node.id, folders, root.driveFolderId ?? node.id);
+  const grouping = computeCourseGrouping(root, segments);
+  const storedSegments = JSON.stringify(segments);
+  let existing = await prisma.playlist.findUnique({ where: { folderPath } });
+  if (!existing) {
+    existing = await prisma.playlist.findFirst({
+      where: {
+        rootFolderId: root.id,
+        driveFolderId: node.id,
+      },
+    });
+  }
   if (existing) {
+    if (existing.rootFolderId !== root.id) {
+      console.warn(
+        `[gdrive-sync] Skipping folder ${node.id}: playlist ${existing.id} belongs to another registered root`,
+      );
+      return null;
+    }
+    const hadStoredSegments = hasValidStoredDriveSegments(existing.driveRelativeSegments);
+    const legacyInnerSegments = existing.relativePath.split(' / ').filter(Boolean);
+    const legacyLastInner = legacyInnerSegments[legacyInnerSegments.length - 1];
+    const legacyTopicTitle = legacyLastInner
+      ? cleanCourseLabel(legacyLastInner)
+      : 'Overview / General';
+    const legacyTopicEdited =
+      !hadStoredSegments &&
+      existing.title.trim().length > 0 &&
+      existing.title !== legacyTopicTitle;
+    const legacyCourseEdited =
+      !hadStoredSegments &&
+      existing.courseTitle.trim().length > 0 &&
+      existing.courseTitle !== grouping.courseTitle;
+    const nextTitleOverridden = existing.titleOverridden || legacyTopicEdited;
+    const nextCourseTitleOverridden =
+      existing.courseTitleOverridden || legacyCourseEdited;
+    const preserveTitle =
+      nextTitleOverridden && existing.title.trim().length > 0;
+    const preserveCourseTitle =
+      nextCourseTitleOverridden && existing.courseTitle.trim().length > 0;
+    const nextCourseTitle = preserveCourseTitle
+      ? existing.courseTitle
+      : grouping.courseTitle;
+    const needsGroupingUpdate =
+      existing.folderPath !== folderPath ||
+      existing.courseKey !== grouping.courseKey ||
+      !nextCourseTitle.trim() ||
+      existing.courseTitle !== nextCourseTitle ||
+      existing.relativePath !== grouping.relativePath ||
+      existing.driveRelativeSegments !== storedSegments ||
+      existing.titleOverridden !== nextTitleOverridden ||
+      existing.courseTitleOverridden !== nextCourseTitleOverridden;
+    const nextTitle = preserveTitle ? existing.title : grouping.topicTitle;
     if (
       !existing.isOnline ||
       existing.sourceType !== 'GDRIVE' ||
       existing.driveFolderId !== node.id ||
-      existing.rootFolderId !== root.id
+      needsGroupingUpdate ||
+      nextTitle !== existing.title
     ) {
       return prisma.playlist.update({
         where: { id: existing.id },
@@ -586,7 +643,14 @@ async function ensureDrivePlaylist(
           isOnline: true,
           sourceType: 'GDRIVE',
           driveFolderId: node.id,
-          rootFolderId: root.id,
+          folderPath,
+          courseKey: grouping.courseKey,
+          courseTitle: nextCourseTitle,
+          courseTitleOverridden: nextCourseTitleOverridden,
+          relativePath: grouping.relativePath,
+          driveRelativeSegments: storedSegments,
+          title: nextTitle,
+          titleOverridden: nextTitleOverridden,
         },
       });
     }
@@ -598,13 +662,17 @@ async function ensureDrivePlaylist(
     data: {
       rootFolderId: root.id,
       folderPath,
-      title: metadata.title,
+      title: grouping.topicTitle,
       examTag: metadata.examTag,
       subject: metadata.subject,
-      teacher: 'Unknown',
+      teacher: root.defaultTeacher?.trim() || 'Unknown',
       isOnline: true,
       sourceType: 'GDRIVE',
       driveFolderId: node.id,
+      courseKey: grouping.courseKey,
+      courseTitle: grouping.courseTitle,
+      relativePath: grouping.relativePath,
+      driveRelativeSegments: storedSegments,
     },
   });
 }
@@ -824,6 +892,20 @@ async function performDriveSync(root: RootFolderWithAccount): Promise<void> {
   };
   folders.set(rootNode.id, rootNode);
 
+  const otherDriveRoots = await prisma.rootFolder.findMany({
+    where: {
+      sourceType: 'GDRIVE',
+      isRemoved: false,
+      id: { not: root.id },
+      driveFolderId: { not: null },
+    },
+    select: { driveFolderId: true },
+  });
+  const nestedDriveRootIds = new Set(
+    otherDriveRoots
+      .map((item) => item.driveFolderId)
+      .filter((value): value is string => Boolean(value)),
+  );
   const queue: string[] = [rootDriveFolderId];
   while (queue.length > 0) {
     const currentId = queue.shift();
@@ -837,6 +919,9 @@ async function performDriveSync(root: RootFolderWithAccount): Promise<void> {
     const children = await listAllChildren(accountId, currentId);
     for (const file of children) {
       if (file.mimeType === FOLDER_MIME) {
+        if (nestedDriveRootIds.has(file.id)) {
+          continue;
+        }
         if (!folders.has(file.id)) {
           const child: DriveFolderNode = {
             id: file.id,
@@ -871,6 +956,9 @@ async function performDriveSync(root: RootFolderWithAccount): Promise<void> {
 
   for (const [folderId, node] of playlistFolderNodes) {
     const playlist = await ensureDrivePlaylist(root, node, folders);
+    if (!playlist) {
+      continue;
+    }
     playlistsByFolderId.set(folderId, playlist);
     scannedPlaylistFolderIds.add(folderId);
 
@@ -969,6 +1057,8 @@ async function performDriveSync(root: RootFolderWithAccount): Promise<void> {
       });
     }
   }
+
+  await sortCourseTopicsForRoot(root.id);
 
   await prisma.rootFolder.update({
     where: { id: root.id },

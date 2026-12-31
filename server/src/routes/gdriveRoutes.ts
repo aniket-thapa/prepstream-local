@@ -17,6 +17,7 @@ import {
   isDriveSyncRunning,
   triggerDriveSync,
 } from '../services/gdriveSyncService.js';
+import { recomputeRootCourseGroupingInTransaction } from '../utils/courseGrouping.js';
 import { toRootFolderDto } from '../utils/dto.js';
 import { HttpError } from '../utils/httpError.js';
 
@@ -61,6 +62,8 @@ const createDriveFolderSchema = z.object({
   name: optionalText(120),
   defaultExam: optionalText(80),
   defaultSubject: optionalText(80),
+  defaultTeacher: optionalText(120),
+  folderMode: z.enum(['SINGLE_COURSE', 'MULTI_COURSE']).optional(),
   autoSyncIntervalMins: z.number().int().min(0).max(10_080).optional(),
 });
 
@@ -232,6 +235,18 @@ gdriveRouter.post('/gdrive/folders', async (req, res) => {
   if (existing && !existing.isRemoved) {
     throw new HttpError(409, 'Drive folder is already registered');
   }
+  const activeSameFolder = await prisma.rootFolder.findFirst({
+    where: {
+      sourceType: 'GDRIVE',
+      isRemoved: false,
+      driveFolderId: parsed.data.driveFolderId,
+      ...(existing ? { id: { not: existing.id } } : {}),
+    },
+    select: { id: true },
+  });
+  if (activeSameFolder) {
+    throw new HttpError(409, 'Drive folder is already registered');
+  }
   if (!existing) {
     existing = await prisma.rootFolder.findFirst({
       where: {
@@ -244,22 +259,33 @@ gdriveRouter.post('/gdrive/folders', async (req, res) => {
   }
 
   if (existing) {
-    const restored = await prisma.rootFolder.update({
-      where: { id: existing.id },
-      data: {
-        name: parsed.data.name ?? existing.name,
-        absPath,
-        defaultExam: parsed.data.defaultExam ?? existing.defaultExam,
-        defaultSubject: parsed.data.defaultSubject ?? existing.defaultSubject,
-        autoSyncIntervalMins:
-          parsed.data.autoSyncIntervalMins ?? existing.autoSyncIntervalMins,
-        isOnline: true,
-        isRemoved: false,
-        sourceType: 'GDRIVE',
-        driveAccountId: account.id,
-        driveFolderId: parsed.data.driveFolderId,
-      },
-      include: folderInclude,
+    const restored = await prisma.$transaction(async (tx) => {
+      const updated = await tx.rootFolder.update({
+        where: { id: existing.id },
+        data: {
+          name: parsed.data.name ?? existing.name,
+          absPath,
+          defaultExam: parsed.data.defaultExam ?? existing.defaultExam,
+          defaultSubject: parsed.data.defaultSubject ?? existing.defaultSubject,
+          defaultTeacher: parsed.data.defaultTeacher ?? existing.defaultTeacher,
+          folderMode: parsed.data.folderMode ?? existing.folderMode,
+          autoSyncIntervalMins:
+            parsed.data.autoSyncIntervalMins ?? existing.autoSyncIntervalMins,
+          isOnline: true,
+          isRemoved: false,
+          sourceType: 'GDRIVE',
+          driveAccountId: account.id,
+          driveFolderId: parsed.data.driveFolderId,
+        },
+        include: folderInclude,
+      });
+      const modeChanged =
+        parsed.data.folderMode !== undefined && parsed.data.folderMode !== existing.folderMode;
+      const nameChanged = parsed.data.name !== undefined && parsed.data.name !== existing.name;
+      if (modeChanged || nameChanged) {
+        await recomputeRootCourseGroupingInTransaction(tx, updated.id);
+      }
+      return updated;
     });
     void triggerDriveSync(restored.id);
     res.status(201).json(toRootFolderDto(restored));
@@ -274,6 +300,8 @@ gdriveRouter.post('/gdrive/folders', async (req, res) => {
         absPath,
         defaultExam: parsed.data.defaultExam ?? null,
         defaultSubject: parsed.data.defaultSubject ?? null,
+        defaultTeacher: parsed.data.defaultTeacher ?? 'Unknown',
+        folderMode: parsed.data.folderMode ?? 'SINGLE_COURSE',
         isOnline: true,
         sourceType: 'GDRIVE',
         driveAccountId: account.id,

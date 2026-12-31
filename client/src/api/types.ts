@@ -90,15 +90,30 @@ export interface RootFolder {
   driveAccountEmail: string | null;
   driveFolderId: string | null;
   autoSyncIntervalMins: number;
+  folderMode: 'SINGLE_COURSE' | 'MULTI_COURSE' | string;
+  defaultTeacher: string;
   playlistCount: number;
   videoCount: number;
 }
+
+export type FolderMode = 'SINGLE_COURSE' | 'MULTI_COURSE';
 
 export interface AddFolderPayload {
   absPath: string;
   name?: string;
   defaultExam?: string;
   defaultSubject?: string;
+  defaultTeacher?: string;
+  folderMode?: FolderMode;
+}
+
+export interface UpdateFolderPayload {
+  name?: string;
+  folderMode?: FolderMode;
+  defaultExam?: string | null;
+  defaultSubject?: string | null;
+  defaultTeacher?: string;
+  autoSyncIntervalMins?: number;
 }
 
 export interface SyncStatus {
@@ -123,6 +138,10 @@ export interface PlaylistSummary {
   preferredSpeed: number;
   isPinned: boolean;
   silenceThresholdDb: number | null;
+  courseKey: string;
+  courseTitle: string;
+  relativePath: string;
+  sortOrder: number;
   isOnline: boolean;
   lastOpenedAt: string | null;
   createdAt: string;
@@ -205,6 +224,55 @@ export interface PlaylistDetail extends PlaylistSummary {
   documents: StudyDocumentDto[];
 }
 
+export interface CourseSummary {
+  courseKey: string;
+  title: string;
+  rootFolderId: string;
+  sourceType: 'LOCAL' | 'GDRIVE' | string;
+  examTag: string;
+  subject: string;
+  teacher: string;
+  isOnline: boolean;
+  isPinned: boolean;
+  topicCount: number;
+  totalVideos: number;
+  completedVideos: number;
+  progressPercent: number;
+  totalDurationSec: number;
+  remainingDurationSec: number;
+  remainingAtSpeedSec: number;
+  remainingAt2xSec: number;
+  documentCount: number;
+  preferredSpeed: number;
+  coverThumbnailVideoId: string | null;
+  lastOpenedAt: string | null;
+  lastVideoId: string | null;
+  singlePlaylistId: string | null;
+  updatedAt: string;
+}
+
+export interface CourseFilters {
+  examTag?: string;
+  subject?: string;
+  teacher?: string;
+  sourceType?: 'LOCAL' | 'GDRIVE';
+  search?: string;
+  sort?: 'recent' | 'title' | 'progress' | 'remaining' | 'videos';
+}
+
+export interface UpdateCoursePayload {
+  courseTitle?: string;
+  examTag?: string;
+  subject?: string;
+  teacher?: string;
+  preferredSpeed?: number;
+  isPinned?: boolean;
+}
+
+export interface CourseDetail extends CourseSummary {
+  topics: PlaylistDetail[];
+}
+
 export interface RescanResponse {
   started: boolean;
   folderId: string | null;
@@ -239,9 +307,34 @@ export interface VideoDetailPlaylist {
   preferredSpeed: number;
   isPinned: boolean;
   silenceThresholdDb: number | null;
+  courseKey: string;
+  courseTitle: string;
+  relativePath: string;
+  sortOrder: number;
   isOnline: boolean;
   videoCount: number;
   documentCount: number;
+}
+
+export interface VideoCourseTopic {
+  id: string;
+  title: string;
+  relativePath: string;
+  courseKey: string;
+  courseTitle: string;
+  sortOrder: number;
+  sourceType: string;
+  videoCount: number;
+  completedCount: number;
+  firstVideoId: string | null;
+  resumeVideoId: string | null;
+  isCurrent: boolean;
+}
+
+export interface CourseNeighborVideo {
+  id: string;
+  title: string;
+  topicTitle: string;
 }
 
 export interface VideoDetail {
@@ -274,6 +367,13 @@ export interface VideoDetail {
   documents: StudyDocumentDto[];
   nextVideoId: string | null;
   prevVideoId: string | null;
+  courseKey: string;
+  courseTitle: string;
+  courseTopics: VideoCourseTopic[];
+  nextCourseVideoId: string | null;
+  prevCourseVideoId: string | null;
+  nextCourseVideo: CourseNeighborVideo | null;
+  prevCourseVideo: CourseNeighborVideo | null;
 }
 
 export interface OptimizeVideoResponse {
@@ -585,6 +685,8 @@ export interface AddDriveFolderPayload {
   name?: string;
   defaultExam?: string;
   defaultSubject?: string;
+  defaultTeacher?: string;
+  folderMode?: FolderMode;
   autoSyncIntervalMins?: number;
 }
 

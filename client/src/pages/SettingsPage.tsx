@@ -23,6 +23,7 @@ import {
   useSyncCompletionInvalidation,
   useSyncDriveRoot,
   useUpdateDriveFolder,
+  useUpdateFolder,
   useUpdateProfile,
 } from '../api/hooks';
 import type { ProfileImportSummary, RootFolder } from '../api/types';
@@ -66,6 +67,7 @@ export function SettingsPage() {
   const rescan = useRescanFolders();
   const syncDriveRoot = useSyncDriveRoot();
   const updateDriveFolder = useUpdateDriveFolder();
+  const updateFolder = useUpdateFolder();
   const updateProfile = useUpdateProfile();
   const importProfile = useImportProfile();
   const syncQuery = useSyncCompletionInvalidation();
@@ -305,6 +307,9 @@ export function SettingsPage() {
                     const autoSyncPending =
                       updateDriveFolder.isPending &&
                       updateDriveFolder.variables?.rootId === folder.id;
+                    const modePending =
+                      updateFolder.isPending && updateFolder.variables?.id === folder.id;
+                    const isMultiCourse = folder.folderMode === 'MULTI_COURSE';
                     const syncValues = DRIVE_SYNC_OPTIONS.map((option) => option.value);
                     const hasCustomInterval = !syncValues.includes(folder.autoSyncIntervalMins);
                     return (
@@ -335,20 +340,49 @@ export function SettingsPage() {
                                     }`
                                   : folder.absPath}
                               </p>
-                              {(folder.defaultExam || folder.defaultSubject) && (
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                  {folder.defaultExam && (
-                                    <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
-                                      {folder.defaultExam}
-                                    </span>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateFolder.mutate({
+                                      id: folder.id,
+                                      payload: {
+                                        folderMode: isMultiCourse
+                                          ? 'SINGLE_COURSE'
+                                          : 'MULTI_COURSE',
+                                      },
+                                    })
+                                  }
+                                  disabled={modePending}
+                                  title="Switch course grouping mode"
+                                  aria-label={`Toggle course grouping mode for ${folder.name}`}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-60 ${
+                                    isMultiCourse
+                                      ? 'border-accent-primary/40 bg-accent-primary/10 text-accent-primary hover:bg-accent-primary/15'
+                                      : 'border-border-subtle text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                                  }`}
+                                >
+                                  {modePending && (
+                                    <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
                                   )}
-                                  {folder.defaultSubject && (
-                                    <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
-                                      {folder.defaultSubject}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
+                                  {isMultiCourse ? 'Multi-Course' : 'Single Course'}
+                                </button>
+                                {folder.defaultExam && (
+                                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
+                                    {folder.defaultExam}
+                                  </span>
+                                )}
+                                {folder.defaultSubject && (
+                                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
+                                    {folder.defaultSubject}
+                                  </span>
+                                )}
+                                {folder.defaultTeacher && folder.defaultTeacher !== 'Unknown' && (
+                                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
+                                    {folder.defaultTeacher}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -475,7 +509,10 @@ export function SettingsPage() {
             </div>
           )}
 
-          {(rescan.isError || syncDriveRoot.isError || updateDriveFolder.isError) && (
+          {(rescan.isError ||
+            syncDriveRoot.isError ||
+            updateDriveFolder.isError ||
+            updateFolder.isError) && (
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-xs text-status-warning">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -485,7 +522,9 @@ export function SettingsPage() {
                     ? syncDriveRoot.error.message
                     : updateDriveFolder.error instanceof Error
                       ? updateDriveFolder.error.message
-                      : 'Folder action failed.'}
+                      : updateFolder.error instanceof Error
+                        ? updateFolder.error.message
+                        : 'Folder action failed.'}
               </span>
             </div>
           )}

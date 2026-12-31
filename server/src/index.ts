@@ -5,6 +5,7 @@ import { HOST, PORT, PUBLIC_DIR } from './config/env.js';
 import { disconnectDatabase, initDatabase } from './db/prisma.js';
 import { seedDefaultProfile } from './db/seed.js';
 import { analyticsRouter } from './routes/analyticsRoutes.js';
+import { courseRouter } from './routes/courseRoutes.js';
 import { customPlaylistRouter } from './routes/customPlaylistRoutes.js';
 import { folderRouter } from './routes/folderRoutes.js';
 import { fsRouter } from './routes/fsRoutes.js';
@@ -25,6 +26,7 @@ import { initMediaTools } from './services/mediaService.js';
 import { detectLanUrl } from './services/networkService.js';
 import { triggerSync } from './services/syncService.js';
 import { closeWatchers, refreshWatchers } from './services/watcherService.js';
+import { backfillCourseGrouping } from './utils/courseGrouping.js';
 import { HttpError } from './utils/httpError.js';
 
 const app = express();
@@ -36,6 +38,7 @@ app.use('/api', healthRouter);
 app.use('/api', fsRouter);
 app.use('/api', folderRouter);
 app.use('/api', playlistRouter);
+app.use('/api', courseRouter);
 app.use('/api', streamRouter);
 app.use('/api', videoRouter);
 app.use('/api', noteRouter);
@@ -101,6 +104,7 @@ async function start(): Promise<void> {
   await initDatabase();
   await seedDefaultProfile();
   await initMediaTools();
+  await backfillCourseGrouping();
 
   const server = app.listen(PORT, HOST);
   await new Promise<void>((resolve, reject) => {

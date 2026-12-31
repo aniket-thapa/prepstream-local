@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MainShell } from './components/layout/MainShell';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { CourseDetailPage } from './pages/CourseDetailPage';
 import { CoursesPage } from './pages/CoursesPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
@@ -15,6 +16,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/courses/:courseKey" element={<CourseDetailPage />} />
           <Route path="/watch/:videoId" element={<WatchPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/notes" element={<RevisionHubPage />} />

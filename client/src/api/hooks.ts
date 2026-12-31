@@ -13,6 +13,9 @@ import type {
   AnalyticsResponse,
   BookmarkNoteDto,
   BrowseResponse,
+  CourseDetail,
+  CourseFilters,
+  CourseSummary,
   CreateNotePayload,
   CreateProfilePayload,
   CustomPlaylistDto,
@@ -38,6 +41,8 @@ import type {
   SearchResponse,
   SyncStatus,
   ToggleCompleteResponse,
+  UpdateCoursePayload,
+  UpdateFolderPayload,
   UpdateNotePayload,
   UpdatePlaylistPayload,
   UpdateProfilePayload,
@@ -82,6 +87,7 @@ export function useSyncCompletionInvalidation() {
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
       void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
       void queryClient.invalidateQueries({ queryKey: ['video'] });
       void queryClient.invalidateQueries({ queryKey: ['home'] });
       void queryClient.invalidateQueries({ queryKey: ['health'] });
@@ -100,8 +106,29 @@ export function useAddFolder() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
       void queryClient.invalidateQueries({ queryKey: ['health'] });
       void queryClient.invalidateQueries({ queryKey: ['sync-status'] });
+    },
+  });
+}
+
+export function useUpdateFolder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; payload: UpdateFolderPayload }) =>
+      api.patch<RootFolder>(`/api/folders/${encodeURIComponent(input.id)}`, input.payload),
+    onSuccess: (data) => {
+      queryClient.setQueryData<RootFolder[]>(['folders'], (previous) => {
+        if (!previous) return previous;
+        return previous.map((folder) => (folder.id === data.id ? data : folder));
+      });
+      void queryClient.invalidateQueries({ queryKey: ['folders'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
+      void queryClient.invalidateQueries({ queryKey: ['video'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
   });
 }
@@ -116,6 +143,9 @@ export function useDeleteFolder() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
+      void queryClient.invalidateQueries({ queryKey: ['video'] });
       void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
   });
@@ -130,6 +160,7 @@ export function useRescanFolders() {
       queryClient.setQueryData<SyncStatus>(['sync-status'], data.status);
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
     },
   });
 }
@@ -163,6 +194,52 @@ export function usePlaylist(playlistId: string | undefined) {
   });
 }
 
+export function buildCourseQueryString(filters: CourseFilters): string {
+  const params = new URLSearchParams();
+  if (filters.examTag) params.set('examTag', filters.examTag);
+  if (filters.subject) params.set('subject', filters.subject);
+  if (filters.teacher) params.set('teacher', filters.teacher);
+  if (filters.sourceType) params.set('sourceType', filters.sourceType);
+  if (filters.search) params.set('search', filters.search);
+  if (filters.sort) params.set('sort', filters.sort);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export function useCourses(filters: CourseFilters = {}) {
+  const query = buildCourseQueryString(filters);
+  return useQuery({
+    queryKey: ['courses', query],
+    queryFn: () => api.get<CourseSummary[]>(`/api/courses${query}`),
+    refetchInterval: 15_000,
+  });
+}
+
+export function useCourse(courseKey: string | undefined) {
+  return useQuery({
+    queryKey: ['courses', 'detail', courseKey],
+    queryFn: () => api.get<CourseDetail>(`/api/courses/${encodeURIComponent(courseKey ?? '')}`),
+    enabled: Boolean(courseKey),
+  });
+}
+
+export function useUpdateCourse() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { courseKey: string; payload: UpdateCoursePayload }) =>
+      api.patch<CourseSummary>(
+        `/api/courses/${encodeURIComponent(input.courseKey)}`,
+        input.payload,
+      ),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
+      void queryClient.invalidateQueries({ queryKey: ['video'] });
+    },
+  });
+}
+
 export function useUpdatePlaylist() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -174,6 +251,7 @@ export function useUpdatePlaylist() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
       void queryClient.invalidateQueries({ queryKey: ['playlist', variables.id] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
       void queryClient.invalidateQueries({ queryKey: ['home'] });
     },
   });
@@ -297,6 +375,7 @@ export function useToggleComplete() {
       void queryClient.invalidateQueries({ queryKey: ['video', variables.videoId] });
       void queryClient.invalidateQueries({ queryKey: ['playlist'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['courses'] });
       void queryClient.invalidateQueries({ queryKey: ['home'] });
       void queryClient.invalidateQueries({ queryKey: ['history'] });
       void queryClient.invalidateQueries({ queryKey: ['analytics'] });
@@ -472,6 +551,7 @@ export function invalidateMediaProgressQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['video'] });
   void queryClient.invalidateQueries({ queryKey: ['playlist'] });
   void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+  void queryClient.invalidateQueries({ queryKey: ['courses'] });
   void queryClient.invalidateQueries({ queryKey: ['home'] });
   void queryClient.invalidateQueries({ queryKey: ['history'] });
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
@@ -547,6 +627,7 @@ function invalidateDriveLibrary(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['folders'] });
   void queryClient.invalidateQueries({ queryKey: ['playlists'] });
   void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+  void queryClient.invalidateQueries({ queryKey: ['courses'] });
   void queryClient.invalidateQueries({ queryKey: ['video'] });
   void queryClient.invalidateQueries({ queryKey: ['home'] });
   void queryClient.invalidateQueries({ queryKey: ['health'] });

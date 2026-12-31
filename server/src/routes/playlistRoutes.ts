@@ -46,8 +46,17 @@ const updatePlaylistSchema = z
     message: 'At least one field must be provided',
   });
 
-const playlistListInclude = {
-  rootFolder: { select: { id: true, name: true, isOnline: true, isRemoved: true } },
+export const playlistListInclude = {
+  rootFolder: {
+    select: {
+      id: true,
+      name: true,
+      isOnline: true,
+      isRemoved: true,
+      folderMode: true,
+      driveFolderId: true,
+    },
+  },
   videos: {
     select: {
       id: true,
@@ -60,7 +69,9 @@ const playlistListInclude = {
   _count: { select: { documents: true } },
 } satisfies Prisma.PlaylistInclude;
 
-type PlaylistListRow = Prisma.PlaylistGetPayload<{ include: typeof playlistListInclude }>;
+export type PlaylistListRow = Prisma.PlaylistGetPayload<{
+  include: typeof playlistListInclude;
+}>;
 
 export interface PlaylistSummaryDto {
   id: string;
@@ -75,6 +86,10 @@ export interface PlaylistSummaryDto {
   preferredSpeed: number;
   isPinned: boolean;
   silenceThresholdDb: number | null;
+  courseKey: string;
+  courseTitle: string;
+  relativePath: string;
+  sortOrder: number;
   isOnline: boolean;
   lastOpenedAt: string | null;
   createdAt: string;
@@ -132,6 +147,10 @@ function buildSummary(
     preferredSpeed: playlist.preferredSpeed,
     isPinned: playlist.isPinned,
     silenceThresholdDb: playlist.silenceThresholdDb,
+    courseKey: playlist.courseKey,
+    courseTitle: playlist.courseTitle,
+    relativePath: playlist.relativePath,
+    sortOrder: playlist.sortOrder,
     isOnline: playlist.isOnline && playlist.rootFolder.isOnline,
     lastOpenedAt: playlist.lastOpenedAt ? playlist.lastOpenedAt.toISOString() : null,
     createdAt: playlist.createdAt.toISOString(),
@@ -246,56 +265,22 @@ playlistRouter.get('/playlists', async (req, res) => {
   res.json(sortSummaries(summaries, sort ?? 'recent'));
 });
 
-playlistRouter.get('/playlists/:id', async (req, res) => {
-  const parsedId = playlistIdSchema.safeParse(req.params);
-  if (!parsedId.success) {
-    res.status(400).json({
-      error: 'Invalid playlist id',
-      details: parsedId.error.issues.map((issue) => issue.message),
-    });
-    return;
-  }
-
-  const playlist = await prisma.playlist.findUnique({
-    where: { id: parsedId.data.id },
-    include: playlistListInclude,
-  });
-  if (!playlist || playlist.rootFolder.isRemoved) {
-    throw new HttpError(404, 'Playlist not found');
-  }
-
-  const profile = await resolveActiveProfile(req);
+export async function buildPlaylistDetailPayload(
+  playlist: PlaylistListRow,
+  profileId: string | null,
+) {
   const videoIds = playlist.videos.map((video) => video.id);
 
-  const openedAt = new Date();
-  await prisma.playlist
-    .update({
-      where: { id: playlist.id },
-      data: { lastOpenedAt: openedAt },
-    })
-    .catch(() => undefined);
-  playlist.lastOpenedAt = openedAt;
-
-  if (profile) {
-    await prisma.appState
-      .upsert({
-        where: { profileId: profile.id },
-        update: { lastOpenedPlaylistId: playlist.id },
-        create: { profileId: profile.id, lastOpenedPlaylistId: playlist.id },
-      })
-      .catch(() => undefined);
-  }
-
   const [progressRows, noteCounts, fullVideos, documents] = await Promise.all([
-    profile && videoIds.length > 0
+    profileId && videoIds.length > 0
       ? prisma.videoProgress.findMany({
-          where: { profileId: profile.id, videoId: { in: videoIds } },
+          where: { profileId, videoId: { in: videoIds } },
         })
       : Promise.resolve([]),
-    profile && videoIds.length > 0
+    profileId && videoIds.length > 0
       ? prisma.bookmarkNote.groupBy({
           by: ['videoId'],
-          where: { profileId: profile.id, videoId: { in: videoIds } },
+          where: { profileId, videoId: { in: videoIds } },
           _count: { _all: true },
         })
       : Promise.resolve([]),
@@ -314,7 +299,7 @@ playlistRouter.get('/playlists/:id', async (req, res) => {
   );
   const sortedDocuments = [...documents].sort((a, b) => naturalCompare(a.fileName, b.fileName));
 
-  res.json({
+  return {
     ...summary,
     videos: sortedVideos.map((video) => {
       const progress = progressByVideoId.get(video.id);
@@ -360,7 +345,51 @@ playlistRouter.get('/playlists/:id', async (req, res) => {
       isMissing: doc.isMissing,
       createdAt: doc.createdAt.toISOString(),
     })),
+  };
+}
+
+export type PlaylistDetailPayload = Awaited<ReturnType<typeof buildPlaylistDetailPayload>>;
+
+playlistRouter.get('/playlists/:id', async (req, res) => {
+  const parsedId = playlistIdSchema.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(400).json({
+      error: 'Invalid playlist id',
+      details: parsedId.error.issues.map((issue) => issue.message),
+    });
+    return;
+  }
+
+  const playlist = await prisma.playlist.findUnique({
+    where: { id: parsedId.data.id },
+    include: playlistListInclude,
   });
+  if (!playlist || playlist.rootFolder.isRemoved) {
+    throw new HttpError(404, 'Playlist not found');
+  }
+
+  const profile = await resolveActiveProfile(req);
+
+  const openedAt = new Date();
+  await prisma.playlist
+    .update({
+      where: { id: playlist.id },
+      data: { lastOpenedAt: openedAt },
+    })
+    .catch(() => undefined);
+  playlist.lastOpenedAt = openedAt;
+
+  if (profile) {
+    await prisma.appState
+      .upsert({
+        where: { profileId: profile.id },
+        update: { lastOpenedPlaylistId: playlist.id },
+        create: { profileId: profile.id, lastOpenedPlaylistId: playlist.id },
+      })
+      .catch(() => undefined);
+  }
+
+  res.json(await buildPlaylistDetailPayload(playlist, profile?.id ?? null));
 });
 
 playlistRouter.patch('/playlists/:id', async (req, res) => {
@@ -392,7 +421,10 @@ playlistRouter.patch('/playlists/:id', async (req, res) => {
 
   await prisma.playlist.update({
     where: { id: existing.id },
-    data: parsed.data,
+    data: {
+      ...parsed.data,
+      ...(parsed.data.title !== undefined ? { titleOverridden: true } : {}),
+    },
   });
 
   const profile = await resolveActiveProfile(req);

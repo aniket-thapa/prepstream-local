@@ -47,6 +47,7 @@ export function CustomPlaylistManager() {
   }, [playlists, selectedId]);
 
   const selected = playlists.find((playlist) => playlist.id === effectiveSelectedId) ?? null;
+  const firstPlayableItem = selected?.items.find((item) => !item.video.isMissing) ?? null;
 
   const handleCreate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -222,9 +223,9 @@ export function CustomPlaylistManager() {
                     <p className="mt-1 text-xs text-text-secondary">{selected.description}</p>
                   )}
                 </div>
-                {selected.items[0] && (
+                {firstPlayableItem && (
                   <Link
-                    to={`/watch/${selected.items[0].videoId}`}
+                    to={`/watch/${firstPlayableItem.videoId}?customPlaylist=${encodeURIComponent(selected.id)}`}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
                   >
                     <Play className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
@@ -275,7 +276,7 @@ export function CustomPlaylistManager() {
                       </div>
 
                       <Link
-                        to={`/watch/${item.videoId}`}
+                        to={`/watch/${item.videoId}?customPlaylist=${encodeURIComponent(selected.id)}`}
                         className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-bg-hover"
                       >
                         <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-lg bg-bg-elevated sm:w-28">

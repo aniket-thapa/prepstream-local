@@ -58,6 +58,8 @@ model RootFolder {
   driveFolderId        String?
   autoSyncIntervalMins Int        @default(30)
   isRemoved            Boolean    @default(false)
+  folderMode           String     @default("SINGLE_COURSE")
+  defaultTeacher       String     @default("Unknown")
 
   playlists            Playlist[]
 
@@ -84,6 +86,13 @@ model Playlist {
   sourceType        String          @default("LOCAL")
   driveFolderId     String?
   silenceThresholdDb Float?
+  courseKey         String          @default("")
+  courseTitle       String          @default("")
+  courseTitleOverridden Boolean     @default(false)
+  relativePath      String          @default("")
+  driveRelativeSegments String?
+  titleOverridden   Boolean         @default(false)
+  sortOrder         Int             @default(0)
 
   videos            Video[]
   documents         StudyDocument[]
@@ -92,6 +101,8 @@ model Playlist {
   @@index([examTag])
   @@index([subject])
   @@index([lastOpenedAt])
+  @@index([courseKey])
+  @@index([courseKey, sortOrder])
 }
 
 model Video {
