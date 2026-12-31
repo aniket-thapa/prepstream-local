@@ -12,6 +12,8 @@ const listQuerySchema = z.object({
   examTag: z.string().trim().optional(),
   subject: z.string().trim().optional(),
   teacher: z.string().trim().optional(),
+  sourceType: z.enum(['LOCAL', 'GDRIVE']).optional(),
+  source: z.enum(['LOCAL', 'GDRIVE']).optional(),
   search: z.string().trim().optional(),
   sort: z.enum(['recent', 'title', 'progress', 'remaining', 'videos']).optional(),
 });
@@ -57,6 +59,7 @@ export interface PlaylistSummaryDto {
   id: string;
   rootFolderId: string;
   rootFolderName: string;
+  sourceType: string;
   title: string;
   folderPath: string;
   examTag: string;
@@ -112,6 +115,7 @@ function buildSummary(
     id: playlist.id,
     rootFolderId: playlist.rootFolderId,
     rootFolderName: playlist.rootFolder.name,
+    sourceType: playlist.sourceType,
     title: playlist.title,
     folderPath: playlist.folderPath,
     examTag: playlist.examTag,
@@ -198,7 +202,8 @@ playlistRouter.get('/playlists', async (req, res) => {
     return;
   }
 
-  const { examTag, subject, teacher, search, sort } = parsed.data;
+  const { examTag, subject, teacher, source, search, sort } = parsed.data;
+  const sourceType = parsed.data.sourceType ?? source;
   const andFilters: Prisma.PlaylistWhereInput[] = [];
 
   if (examTag) {
@@ -209,6 +214,9 @@ playlistRouter.get('/playlists', async (req, res) => {
   }
   if (teacher) {
     andFilters.push({ teacher });
+  }
+  if (sourceType) {
+    andFilters.push({ sourceType });
   }
   if (search) {
     andFilters.push({
@@ -304,6 +312,7 @@ playlistRouter.get('/playlists/:id', async (req, res) => {
       return {
         id: video.id,
         playlistId: video.playlistId,
+        sourceType: video.sourceType,
         title: video.title,
         fileName: video.fileName,
         fileSizeBytes: Number(video.fileSizeBytes),
@@ -334,6 +343,7 @@ playlistRouter.get('/playlists/:id', async (req, res) => {
     documents: sortedDocuments.map((doc) => ({
       id: doc.id,
       playlistId: doc.playlistId,
+      sourceType: doc.sourceType,
       title: doc.title,
       fileName: doc.fileName,
       fileSizeBytes: Number(doc.fileSizeBytes),

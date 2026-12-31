@@ -80,6 +80,10 @@ const durationSchema = z.object({
   durationSec: z.number().finite().positive().max(1_000_000),
 });
 
+const updateDriveFolderSchema = z.object({
+  autoSyncIntervalMins: z.number().int().min(0).max(10_080),
+});
+
 const folderInclude = {
   playlists: {
     select: {
@@ -254,6 +258,35 @@ gdriveRouter.post('/gdrive/folders', async (req, res) => {
     }
     throw error;
   }
+});
+
+gdriveRouter.patch('/gdrive/folders/:rootId', async (req, res) => {
+  const parsedId = rootIdParamsSchema.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(400).json({ error: 'Invalid Drive root folder id' });
+    return;
+  }
+  const parsedBody = updateDriveFolderSchema.safeParse(req.body ?? {});
+  if (!parsedBody.success) {
+    res.status(400).json({
+      error: 'Invalid Drive folder update',
+      details: parsedBody.error.issues.map((issue) => issue.message),
+    });
+    return;
+  }
+  const root = await prisma.rootFolder.findUnique({ where: { id: parsedId.data.rootId } });
+  if (!root) {
+    throw new HttpError(404, 'Root folder not found');
+  }
+  if (root.sourceType !== 'GDRIVE') {
+    throw new HttpError(400, 'Only Google Drive folders support auto-sync settings');
+  }
+  const updated = await prisma.rootFolder.update({
+    where: { id: root.id },
+    data: { autoSyncIntervalMins: parsedBody.data.autoSyncIntervalMins },
+    include: folderInclude,
+  });
+  res.json(toRootFolderDto(updated));
 });
 
 gdriveRouter.post('/gdrive/folders/:rootId/sync', async (req, res) => {

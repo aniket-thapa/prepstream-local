@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import type { StudyDocument, Video } from '@prisma/client';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { OPTIMIZED_DIR, THUMB_DIR } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import { getAccessToken } from '../services/gdriveAuthService.js';
 import { getMediaAvailability } from '../services/mediaService.js';
 import { hasOptimizedCopy, optimizedFileName } from '../services/optimizeService.js';
 import { HttpError } from '../utils/httpError.js';
@@ -24,6 +27,9 @@ const transcodeQuerySchema = z.object({
 });
 
 const DEFAULT_CHUNK_SIZE = 2 * 1024 * 1024;
+const DRIVE_CHUNK_SIZE = 4 * 1024 * 1024;
+const DRIVE_API_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
+const DRIVE_RETRY_DELAYS_MS = [500, 1500, 3500];
 
 const VIDEO_CONTENT_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -45,7 +51,11 @@ const DOCUMENT_CONTENT_TYPES: Record<string, string> = {
 
 type ByteRange = { start: number; end: number };
 
-function parseByteRange(header: string, fileSize: number): ByteRange | null {
+function parseByteRange(
+  header: string,
+  fileSize: number,
+  openEndedChunkSize = DEFAULT_CHUNK_SIZE,
+): ByteRange | null {
   if (fileSize <= 0) {
     return null;
   }
@@ -75,7 +85,7 @@ function parseByteRange(header: string, fileSize: number): ByteRange | null {
       return null;
     }
     if (endRaw === '') {
-      end = Math.min(start + DEFAULT_CHUNK_SIZE - 1, fileSize - 1);
+      end = Math.min(start + openEndedChunkSize - 1, fileSize - 1);
     } else {
       const requestedEnd = Number(endRaw);
       if (!Number.isInteger(requestedEnd) || requestedEnd < start) {
@@ -122,6 +132,321 @@ function placeholderThumbnailSvg(): string {
 </svg>`;
 }
 
+interface DriveMediaTarget {
+  accountId: string;
+  fileId: string;
+}
+
+interface DriveMediaFetchOptions {
+  range?: string;
+  setController: (controller: AbortController) => void;
+  isAborted: () => boolean;
+}
+
+function createAbortError(): Error {
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'AbortError' || error.message.toLowerCase().includes('aborted'))
+  );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function discardResponseBody(response: globalThis.Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Body already closed or canceled.
+  }
+}
+
+function driveMediaUrl(fileId: string): string {
+  return `${DRIVE_API_FILES_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+}
+
+function resolveDriveMedia(source: {
+  sourceType: string;
+  driveAccountId: string | null;
+  driveFileId: string | null;
+}): DriveMediaTarget {
+  if (source.sourceType !== 'GDRIVE') {
+    throw new HttpError(400, 'File is not stored on Google Drive');
+  }
+  if (!source.driveAccountId || !source.driveFileId) {
+    throw new HttpError(502, 'Google Drive file metadata is incomplete');
+  }
+  return { accountId: source.driveAccountId, fileId: source.driveFileId };
+}
+
+async function fetchDriveMedia(
+  target: DriveMediaTarget,
+  options: DriveMediaFetchOptions,
+): Promise<globalThis.Response> {
+  let forceRefresh = false;
+  let authRetried = false;
+  let retryAttempt = 0;
+
+  while (true) {
+    if (options.isAborted()) {
+      throw createAbortError();
+    }
+
+    const token = await getAccessToken(target.accountId, { forceRefresh });
+    forceRefresh = false;
+
+    if (options.isAborted()) {
+      throw createAbortError();
+    }
+
+    const controller = new AbortController();
+    options.setController(controller);
+
+    let response: globalThis.Response;
+    try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+      };
+      if (options.range) {
+        headers.Range = options.range;
+      }
+      response = await fetch(driveMediaUrl(target.fileId), {
+        headers,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (options.isAborted() || isAbortError(error)) {
+        throw createAbortError();
+      }
+      throw new HttpError(503, 'Unable to reach Google Drive');
+    }
+
+    if (response.status === 401 && !authRetried) {
+      authRetried = true;
+      forceRefresh = true;
+      await discardResponseBody(response);
+      continue;
+    }
+
+    if (
+      (response.status === 429 || response.status === 500 || response.status === 503) &&
+      retryAttempt < DRIVE_RETRY_DELAYS_MS.length
+    ) {
+      const waitMs = DRIVE_RETRY_DELAYS_MS[retryAttempt] ?? 3500;
+      retryAttempt += 1;
+      await discardResponseBody(response);
+      await delay(waitMs);
+      if (options.isAborted()) {
+        throw createAbortError();
+      }
+      continue;
+    }
+
+    if (!response.ok) {
+      const status = response.status;
+      await discardResponseBody(response);
+      if (status === 401) {
+        throw new HttpError(401, 'Google Drive authentication failed. Reconnect Google Drive.');
+      }
+      if (status === 404) {
+        throw new HttpError(404, 'Google Drive file not found');
+      }
+      if (status === 416) {
+        throw new HttpError(416, 'Requested range not satisfiable');
+      }
+      if (status === 429 || status >= 500) {
+        throw new HttpError(503, `Google Drive request failed with status ${status}`);
+      }
+      throw new HttpError(502, `Google Drive request failed with status ${status}`);
+    }
+
+    return response;
+  }
+}
+
+async function proxyDriveMedia(
+  req: Request,
+  res: Response,
+  target: DriveMediaTarget,
+  options: {
+    range?: string;
+    logLabel: string;
+    configureHeaders: (upstream: globalThis.Response) => void;
+  },
+): Promise<void> {
+  let aborted = false;
+  let activeController: AbortController | null = null;
+
+  const onAbort = () => {
+    aborted = true;
+    activeController?.abort();
+  };
+
+  req.once('close', onAbort);
+  res.once('close', onAbort);
+
+  let upstream: globalThis.Response;
+  try {
+    upstream = await fetchDriveMedia(target, {
+      range: options.range,
+      setController: (controller) => {
+        activeController = controller;
+      },
+      isAborted: () => aborted,
+    });
+  } catch (error) {
+    req.off('close', onAbort);
+    res.off('close', onAbort);
+    if (aborted || isAbortError(error)) {
+      return;
+    }
+    throw error;
+  }
+
+  if (aborted) {
+    req.off('close', onAbort);
+    res.off('close', onAbort);
+    await discardResponseBody(upstream);
+    return;
+  }
+
+  res.status(upstream.status === 206 ? 206 : 200);
+  options.configureHeaders(upstream);
+
+  if (!upstream.body) {
+    req.off('close', onAbort);
+    res.off('close', onAbort);
+    res.end();
+    return;
+  }
+
+  const nodeStream = Readable.fromWeb(upstream.body);
+
+  const cleanupStream = () => {
+    if (!nodeStream.destroyed) {
+      nodeStream.destroy();
+    }
+  };
+
+  const detachListeners = () => {
+    req.off('close', onAbort);
+    res.off('close', onAbort);
+    res.off('close', cleanupStream);
+  };
+
+  res.once('close', cleanupStream);
+  res.once('finish', () => {
+    detachListeners();
+    cleanupStream();
+  });
+
+  nodeStream.on('error', (error) => {
+    if (aborted || isAbortError(error)) {
+      return;
+    }
+    console.warn(
+      `[stream] Drive proxy error for ${options.logLabel}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    if (!res.writableEnded) {
+      res.destroy();
+    }
+  });
+
+  nodeStream.pipe(res);
+}
+
+async function streamDriveVideo(
+  req: Request,
+  res: Response,
+  video: Video,
+): Promise<void> {
+  const target = resolveDriveMedia(video);
+  const fileSize = Number(video.fileSizeBytes);
+  const rawRange = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+  let forwardRange: string | undefined;
+  let parsedRange: ByteRange | null = null;
+
+  if (rawRange) {
+    if (fileSize > 0) {
+      parsedRange = parseByteRange(rawRange, fileSize, DRIVE_CHUNK_SIZE);
+      if (!parsedRange) {
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        res.end();
+        return;
+      }
+      forwardRange = `bytes=${parsedRange.start}-${parsedRange.end}`;
+    } else {
+      forwardRange = rawRange;
+    }
+  }
+
+  await proxyDriveMedia(req, res, target, {
+    range: forwardRange,
+    logLabel: `video ${video.id}`,
+    configureHeaders: (upstream) => {
+      const contentType =
+        upstream.headers.get('content-type') ||
+        VIDEO_CONTENT_TYPES[path.extname(video.fileName).toLowerCase()] ||
+        video.mimeType ||
+        'application/octet-stream';
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'no-store');
+      const contentLength = upstream.headers.get('content-length');
+      if (contentLength) {
+        res.setHeader('Content-Length', contentLength);
+      }
+      const contentRange = upstream.headers.get('content-range');
+      if (contentRange) {
+        res.setHeader('Content-Range', contentRange);
+      } else if (parsedRange && fileSize > 0) {
+        res.setHeader(
+          'Content-Range',
+          `bytes ${parsedRange.start}-${parsedRange.end}/${fileSize}`,
+        );
+      }
+    },
+  });
+}
+
+async function streamDriveDocument(
+  req: Request,
+  res: Response,
+  doc: StudyDocument,
+): Promise<void> {
+  const target = resolveDriveMedia(doc);
+  await proxyDriveMedia(req, res, target, {
+    logLabel: `document ${doc.id}`,
+    configureHeaders: (upstream) => {
+      const contentType =
+        upstream.headers.get('content-type') ||
+        DOCUMENT_CONTENT_TYPES[path.extname(doc.fileName).toLowerCase()] ||
+        doc.mimeType ||
+        'application/octet-stream';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', contentDispositionInline(doc.fileName));
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Accept-Ranges', 'none');
+      const contentLength = upstream.headers.get('content-length');
+      if (contentLength) {
+        res.setHeader('Content-Length', contentLength);
+      }
+    },
+  });
+}
+
 async function resolveVideoOrThrow(id: string) {
   const video = await prisma.video.findUnique({ where: { id } });
   if (!video) {
@@ -138,6 +463,11 @@ streamRouter.get('/stream/video/:id', async (req: Request, res: Response) => {
   }
 
   const video = await resolveVideoOrThrow(parsed.data.id);
+
+  if (video.sourceType === 'GDRIVE') {
+    await streamDriveVideo(req, res, video);
+    return;
+  }
 
   // Strict path traversal guard: only serve files inside registered lecture roots.
   await assertPathWithinRegisteredRoots(video.filePath);
@@ -244,29 +574,42 @@ streamRouter.get('/stream/transcode/:id', async (req: Request, res: Response) =>
   }
 
   const video = await resolveVideoOrThrow(parsed.data.id);
-  await assertPathWithinRegisteredRoots(video.filePath);
-
-  let sourcePath = path.resolve(video.filePath);
+  const isDriveVideo = video.sourceType === 'GDRIVE';
+  let sourcePath = '';
+  let driveInputUrl: string | null = null;
+  let driveAccessToken: string | null = null;
   let sourceIsH264 = (video.videoCodec ?? '').toLowerCase() === 'h264';
-  if (hasOptimizedCopy(video)) {
-    const optimized = resolveWithinRoot(OPTIMIZED_DIR, optimizedFileName(video));
-    if (optimized && (await statRegularFile(optimized))) {
-      sourcePath = optimized;
-      sourceIsH264 = true;
-    }
-  }
 
-  const stats = await statRegularFile(sourcePath);
-  if (!stats) {
-    throw new HttpError(404, 'Video file is missing on disk');
+  if (isDriveVideo) {
+    const target = resolveDriveMedia(video);
+    driveAccessToken = await getAccessToken(target.accountId);
+    driveInputUrl = driveMediaUrl(target.fileId);
+  } else {
+    await assertPathWithinRegisteredRoots(video.filePath);
+    sourcePath = path.resolve(video.filePath);
+    if (hasOptimizedCopy(video)) {
+      const optimized = resolveWithinRoot(OPTIMIZED_DIR, optimizedFileName(video));
+      if (optimized && (await statRegularFile(optimized))) {
+        sourcePath = optimized;
+        sourceIsH264 = true;
+      }
+    }
+
+    const stats = await statRegularFile(sourcePath);
+    if (!stats) {
+      throw new HttpError(404, 'Video file is missing on disk');
+    }
   }
 
   const startSec = parsedQuery.data.start ?? 0;
   const args: string[] = ['-hide_banner', '-loglevel', 'error'];
-  if (startSec > 0) {
+  if (driveInputUrl && driveAccessToken) {
+    args.push('-headers', `Authorization: Bearer ${driveAccessToken}\r\n`);
+  }
+  if (isDriveVideo || startSec > 0) {
     args.push('-ss', startSec.toFixed(3));
   }
-  args.push('-i', sourcePath, '-map', '0:v:0?', '-map', '0:a:0?');
+  args.push('-i', driveInputUrl ?? sourcePath, '-map', '0:v:0?', '-map', '0:a:0?');
 
   if (sourceIsH264) {
     args.push('-c:v', 'copy');
@@ -424,6 +767,11 @@ streamRouter.get('/stream/doc/:id', async (req: Request, res: Response) => {
   const doc = await prisma.studyDocument.findUnique({ where: { id: parsed.data.id } });
   if (!doc) {
     throw new HttpError(404, 'Document not found');
+  }
+
+  if (doc.sourceType === 'GDRIVE') {
+    await streamDriveDocument(req, res, doc);
+    return;
   }
 
   await assertPathWithinRegisteredRoots(doc.filePath);

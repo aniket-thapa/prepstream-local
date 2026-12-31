@@ -79,6 +79,11 @@ export interface RootFolder {
   isOnline: boolean;
   lastScannedAt: string | null;
   createdAt: string;
+  sourceType: 'LOCAL' | 'GDRIVE' | string;
+  driveAccountId: string | null;
+  driveAccountEmail: string | null;
+  driveFolderId: string | null;
+  autoSyncIntervalMins: number;
   playlistCount: number;
   videoCount: number;
 }
@@ -92,6 +97,7 @@ export interface AddFolderPayload {
 
 export interface SyncStatus {
   isScanning: boolean;
+  isDriveSyncing?: boolean;
   totalFiles: number;
   processedFiles: number;
   pendingThumbnails: number;
@@ -102,6 +108,7 @@ export interface PlaylistSummary {
   id: string;
   rootFolderId: string;
   rootFolderName: string;
+  sourceType: 'LOCAL' | 'GDRIVE' | string;
   title: string;
   folderPath: string;
   examTag: string;
@@ -137,6 +144,7 @@ export interface PlaylistFilters {
   examTag?: string;
   subject?: string;
   teacher?: string;
+  sourceType?: 'LOCAL' | 'GDRIVE';
   search?: string;
   sort?: 'recent' | 'title' | 'progress' | 'remaining' | 'videos';
 }
@@ -152,6 +160,7 @@ export interface PlaylistVideoProgress {
 export interface PlaylistVideo {
   id: string;
   playlistId: string;
+  sourceType: 'LOCAL' | 'GDRIVE' | string;
   title: string;
   fileName: string;
   fileSizeBytes: number;
@@ -174,6 +183,7 @@ export interface PlaylistVideo {
 export interface StudyDocumentDto {
   id: string;
   playlistId: string;
+  sourceType?: 'LOCAL' | 'GDRIVE' | string;
   title: string;
   fileName: string;
   fileSizeBytes: number;
@@ -212,6 +222,7 @@ export interface VideoDetailPlaylist {
   id: string;
   rootFolderId: string;
   rootFolderName: string;
+  sourceType: 'LOCAL' | 'GDRIVE' | string;
   title: string;
   folderPath: string;
   examTag: string;
@@ -227,6 +238,8 @@ export interface VideoDetailPlaylist {
 export interface VideoDetail {
   id: string;
   playlistId: string;
+  sourceType: 'LOCAL' | 'GDRIVE' | string;
+  driveFileId?: string | null;
   title: string;
   fileName: string;
   fileSizeBytes: number;
@@ -515,4 +528,69 @@ export interface AnalyticsResponse {
   heatmap: AnalyticsHeatmapDay[];
   subjects: AnalyticsSubjectSlice[];
   generatedAt: string;
+}
+
+export interface GoogleDriveConfigDto {
+  configured: boolean;
+  clientIdMasked: string;
+  redirectUri: string;
+}
+
+export interface GoogleDriveAccountDto {
+  id: string;
+  email: string;
+  displayName: string;
+  isConnected: boolean;
+  rootCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriveFolderBrowseItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  parents: string[];
+  alreadyAdded: boolean;
+}
+
+export interface DriveFolderBrowseResponse {
+  mode: 'mydrive' | 'shared';
+  parentId: string | null;
+  files: DriveFolderBrowseItem[];
+  nextPageToken: string | null;
+}
+
+export interface DriveFolderBrowseParams {
+  mode?: 'mydrive' | 'shared';
+  parentId?: string;
+  search?: string;
+}
+
+export interface AddDriveFolderPayload {
+  accountId: string;
+  driveFolderId: string;
+  name?: string;
+  defaultExam?: string;
+  defaultSubject?: string;
+  autoSyncIntervalMins?: number;
+}
+
+export interface DriveSyncTriggerResponse {
+  started: boolean;
+  rootId: string;
+  playlistId?: string;
+  isScanning: boolean;
+}
+
+export interface DriveDisconnectResponse {
+  success: boolean;
+  id: string;
+  disconnected: number;
+  rootsRemoved: number;
+}
+
+export interface DurationBackfillResponse {
+  id: string;
+  durationSec: number;
 }

@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { api, PROFILE_STORAGE_KEY } from './client';
 import type {
+  AddDriveFolderPayload,
   AddFolderPayload,
   AnalyticsResponse,
   BookmarkNoteDto,
@@ -15,6 +16,12 @@ import type {
   CreateNotePayload,
   CreateProfilePayload,
   CustomPlaylistDto,
+  DriveDisconnectResponse,
+  DriveFolderBrowseResponse,
+  DriveSyncTriggerResponse,
+  DurationBackfillResponse,
+  GoogleDriveAccountDto,
+  GoogleDriveConfigDto,
   HealthResponse,
   HistoryResponse,
   HomeResponse,
@@ -57,7 +64,8 @@ export function useSyncStatus() {
   return useQuery({
     queryKey: ['sync-status'],
     queryFn: () => api.get<SyncStatus>('/api/folders/sync-status'),
-    refetchInterval: (query) => (query.state.data?.isScanning ? 1_000 : 3_000),
+    refetchInterval: (query) =>
+      query.state.data?.isScanning || query.state.data?.isDriveSyncing ? 1_000 : 3_000,
     staleTime: 0,
   });
 }
@@ -67,14 +75,17 @@ export function useSyncCompletionInvalidation() {
   const queryClient = useQueryClient();
   const syncQuery = useSyncStatus();
   const wasScanning = useRef(false);
-  const isScanning = syncQuery.data?.isScanning ?? false;
+  const isScanning = Boolean(syncQuery.data?.isScanning || syncQuery.data?.isDriveSyncing);
 
   useEffect(() => {
     if (wasScanning.current && !isScanning) {
       void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['video'] });
       void queryClient.invalidateQueries({ queryKey: ['home'] });
       void queryClient.invalidateQueries({ queryKey: ['health'] });
+      void queryClient.invalidateQueries({ queryKey: ['gdrive-accounts'] });
     }
     wasScanning.current = isScanning;
   }, [isScanning, queryClient]);
@@ -128,6 +139,7 @@ export function buildPlaylistQueryString(filters: PlaylistFilters): string {
   if (filters.examTag) params.set('examTag', filters.examTag);
   if (filters.subject) params.set('subject', filters.subject);
   if (filters.teacher) params.set('teacher', filters.teacher);
+  if (filters.sourceType) params.set('sourceType', filters.sourceType);
   if (filters.search) params.set('search', filters.search);
   if (filters.sort) params.set('sort', filters.sort);
   const query = params.toString();
@@ -529,4 +541,171 @@ export function useActivateProfile() {
     window.localStorage.setItem(PROFILE_STORAGE_KEY, profileId);
     void queryClient.resetQueries();
   };
+}
+
+function invalidateDriveLibrary(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['folders'] });
+  void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+  void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+  void queryClient.invalidateQueries({ queryKey: ['video'] });
+  void queryClient.invalidateQueries({ queryKey: ['home'] });
+  void queryClient.invalidateQueries({ queryKey: ['health'] });
+  void queryClient.invalidateQueries({ queryKey: ['gdrive-accounts'] });
+  void queryClient.invalidateQueries({ queryKey: ['sync-status'] });
+}
+
+export function useGdriveConfig() {
+  return useQuery({
+    queryKey: ['gdrive-config'],
+    queryFn: () => api.get<GoogleDriveConfigDto>('/api/gdrive/config'),
+    retry: false,
+  });
+}
+
+export function useSaveGdriveConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { clientId: string; clientSecret: string }) =>
+      api.put<GoogleDriveConfigDto>('/api/gdrive/config', payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['gdrive-config'] });
+    },
+  });
+}
+
+export function useGdriveAuthUrl() {
+  return useMutation({
+    mutationFn: () => api.get<{ url: string }>('/api/gdrive/auth-url'),
+  });
+}
+
+export function useGdriveAccounts() {
+  return useQuery({
+    queryKey: ['gdrive-accounts'],
+    queryFn: () => api.get<GoogleDriveAccountDto[]>('/api/gdrive/accounts'),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDisconnectGdriveAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { accountId: string; removeRoots?: boolean }) =>
+      api.delete<DriveDisconnectResponse>(
+        `/api/gdrive/accounts/${encodeURIComponent(input.accountId)}${
+          input.removeRoots ? '?removeRoots=true' : ''
+        }`,
+      ),
+    onSuccess: () => {
+      invalidateDriveLibrary(queryClient);
+    },
+  });
+}
+
+export function useDriveFolderBrowse(
+  accountId: string | null,
+  params: { mode: 'mydrive' | 'shared'; parentId?: string; search?: string },
+  enabled = true,
+) {
+  const search = params.search?.trim() ?? '';
+  return useInfiniteQuery({
+    queryKey: [
+      'gdrive-browse',
+      accountId,
+      params.mode,
+      params.parentId ?? 'root',
+      search,
+    ],
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams();
+      query.set('mode', params.mode);
+      if (params.parentId) query.set('parentId', params.parentId);
+      if (search) query.set('search', search);
+      if (pageParam) query.set('pageToken', pageParam);
+      return api.get<DriveFolderBrowseResponse>(
+        `/api/gdrive/accounts/${encodeURIComponent(accountId ?? '')}/browse?${query.toString()}`,
+      );
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken ?? undefined,
+    enabled: Boolean(accountId) && enabled,
+    retry: false,
+    staleTime: 5_000,
+  });
+}
+
+export function useAddDriveFolder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: AddDriveFolderPayload) =>
+      api.post<RootFolder>('/api/gdrive/folders', payload),
+    onSuccess: () => {
+      invalidateDriveLibrary(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ['gdrive-browse'] });
+    },
+  });
+}
+
+export function useUpdateDriveFolder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { rootId: string; autoSyncIntervalMins: number }) =>
+      api.patch<RootFolder>(
+        `/api/gdrive/folders/${encodeURIComponent(input.rootId)}`,
+        { autoSyncIntervalMins: input.autoSyncIntervalMins },
+      ),
+    onSuccess: (data) => {
+      queryClient.setQueryData<RootFolder[]>(['folders'], (previous) => {
+        if (!previous) return previous;
+        return previous.map((folder) => (folder.id === data.id ? data : folder));
+      });
+      void queryClient.invalidateQueries({ queryKey: ['folders'] });
+      void queryClient.invalidateQueries({ queryKey: ['gdrive-accounts'] });
+    },
+  });
+}
+
+export function useSyncDriveRoot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (rootId: string) =>
+      api.post<DriveSyncTriggerResponse>(
+        `/api/gdrive/folders/${encodeURIComponent(rootId)}/sync`,
+        {},
+      ),
+    onSuccess: () => {
+      invalidateDriveLibrary(queryClient);
+    },
+  });
+}
+
+export function useSyncDrivePlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (playlistId: string) =>
+      api.post<DriveSyncTriggerResponse>(
+        `/api/playlists/${encodeURIComponent(playlistId)}/sync`,
+        {},
+      ),
+    onSuccess: () => {
+      invalidateDriveLibrary(queryClient);
+    },
+  });
+}
+
+export function useBackfillVideoDuration() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { videoId: string; durationSec: number }) =>
+      api.patch<DurationBackfillResponse>(
+        `/api/videos/${encodeURIComponent(input.videoId)}/duration`,
+        { durationSec: input.durationSec },
+      ),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['video', variables.videoId] });
+      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      void queryClient.invalidateQueries({ queryKey: ['home'] });
+    },
+  });
 }

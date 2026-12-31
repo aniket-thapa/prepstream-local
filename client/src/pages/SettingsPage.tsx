@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
+  Cloud,
   Download,
   FolderOpen,
   FolderPlus,
@@ -20,12 +21,22 @@ import {
   useImportProfile,
   useRescanFolders,
   useSyncCompletionInvalidation,
+  useSyncDriveRoot,
+  useUpdateDriveFolder,
   useUpdateProfile,
 } from '../api/hooks';
 import type { ProfileImportSummary, RootFolder } from '../api/types';
+import { GoogleDriveSettingsSection } from '../components/folders/GoogleDriveSettingsSection';
 import { ServerFolderBrowserModal } from '../components/folders/ServerFolderBrowserModal';
 import { LanShareQrModal } from '../components/share/LanShareQrModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+
+const DRIVE_SYNC_OPTIONS = [
+  { value: 0, label: 'Manual' },
+  { value: 15, label: '15m' },
+  { value: 30, label: '30m' },
+  { value: 60, label: '60m' },
+];
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) {
@@ -53,10 +64,12 @@ export function SettingsPage() {
   const foldersQuery = useFolders();
   const deleteFolder = useDeleteFolder();
   const rescan = useRescanFolders();
+  const syncDriveRoot = useSyncDriveRoot();
+  const updateDriveFolder = useUpdateDriveFolder();
   const updateProfile = useUpdateProfile();
   const importProfile = useImportProfile();
   const syncQuery = useSyncCompletionInvalidation();
-  const isScanning = syncQuery.data?.isScanning ?? false;
+  const isScanning = Boolean(syncQuery.data?.isScanning || syncQuery.data?.isDriveSyncing);
 
   const health = healthQuery.data;
   const activeProfile = health?.activeProfile ?? null;
@@ -152,7 +165,7 @@ export function SettingsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-text-primary">Settings</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Manage local lecture folders and library preferences.
+            Manage local lecture folders, optional Google Drive sync, and library preferences.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -214,14 +227,11 @@ export function SettingsPage() {
           )}
         </div>
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-4">
           {foldersQuery.isLoading && (
-            <>
+            <div className="space-y-2 rounded-xl border border-border-subtle bg-bg-surface p-4">
               {[0, 1, 2].map((row) => (
-                <div
-                  key={row}
-                  className="flex items-center gap-4 rounded-xl border border-border-subtle bg-bg-surface p-4"
-                >
+                <div key={row} className="flex items-center gap-4 py-2">
                   <div className="h-10 w-10 animate-pulse rounded-lg bg-bg-elevated" />
                   <div className="flex-1 space-y-2">
                     <div className="h-4 w-1/3 animate-pulse rounded bg-bg-elevated" />
@@ -229,7 +239,7 @@ export function SettingsPage() {
                   </div>
                 </div>
               ))}
-            </>
+            </div>
           )}
 
           {foldersQuery.isError && (
@@ -258,8 +268,9 @@ export function SettingsPage() {
                 No lecture folders yet
               </h3>
               <p className="mt-1.5 max-w-md text-sm leading-relaxed text-text-secondary">
-                Add the local folder where your downloaded video lectures are stored. You can
-                register as many folders as you need.
+                Add the local folder where your downloaded video lectures are stored, or connect
+                Google Drive below and select specific Drive folders. You can register as many
+                folders as you need.
               </p>
               <button
                 type="button"
@@ -272,102 +283,216 @@ export function SettingsPage() {
             </div>
           )}
 
-          {!foldersQuery.isLoading &&
-            !foldersQuery.isError &&
-            folders.map((folder) => (
-              <article
-                key={folder.id}
-                className="rounded-xl border border-border-subtle bg-bg-surface p-4"
-              >
-                <div className="flex items-start gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-                    <HardDrive className="h-5 w-5" aria-hidden="true" />
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate text-sm font-semibold text-text-primary">
-                        {folder.name}
-                      </h3>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          folder.isOnline
-                            ? 'bg-status-complete/10 text-status-complete'
-                            : 'bg-status-warning/10 text-status-warning'
-                        }`}
+          {!foldersQuery.isLoading && !foldersQuery.isError && folders.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-surface">
+              <table className="w-full min-w-[820px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-border-subtle text-[11px] uppercase tracking-wider text-text-muted">
+                    <th className="px-4 py-2.5 font-medium">Folder</th>
+                    <th className="px-3 py-2.5 font-medium">Source</th>
+                    <th className="px-3 py-2.5 font-medium">Status</th>
+                    <th className="px-3 py-2.5 font-medium">Library</th>
+                    <th className="px-3 py-2.5 font-medium">Auto-Sync</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {folders.map((folder) => {
+                    const isDrive = folder.sourceType === 'GDRIVE';
+                    const rowSyncing =
+                      (rescan.isPending && rescan.variables === folder.id) ||
+                      (syncDriveRoot.isPending && syncDriveRoot.variables === folder.id);
+                    const autoSyncPending =
+                      updateDriveFolder.isPending &&
+                      updateDriveFolder.variables?.rootId === folder.id;
+                    const syncValues = DRIVE_SYNC_OPTIONS.map((option) => option.value);
+                    const hasCustomInterval = !syncValues.includes(folder.autoSyncIntervalMins);
+                    return (
+                      <tr
+                        key={folder.id}
+                        className="border-b border-border-subtle align-top last:border-b-0 hover:bg-bg-elevated/30"
                       >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            folder.isOnline ? 'bg-status-complete' : 'bg-status-warning'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        {folder.isOnline ? 'Online' : 'Drive Offline'}
-                      </span>
-                    </div>
+                        <td className="max-w-[320px] px-4 py-3">
+                          <div className="flex items-start gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
+                              {isDrive ? (
+                                <Cloud className="h-4 w-4" aria-hidden="true" />
+                              ) : (
+                                <HardDrive className="h-4 w-4" aria-hidden="true" />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold text-text-primary" title={folder.name}>
+                                {folder.name}
+                              </p>
+                              <p
+                                className="mt-0.5 truncate font-mono text-[11px] text-text-secondary"
+                                title={folder.absPath}
+                              >
+                                {isDrive
+                                  ? `${folder.driveAccountEmail ?? 'Google Drive'}${
+                                      folder.driveFolderId ? ` · ${folder.driveFolderId}` : ''
+                                    }`
+                                  : folder.absPath}
+                              </p>
+                              {(folder.defaultExam || folder.defaultSubject) && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                  {folder.defaultExam && (
+                                    <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
+                                      {folder.defaultExam}
+                                    </span>
+                                  )}
+                                  {folder.defaultSubject && (
+                                    <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
+                                      {folder.defaultSubject}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                              isDrive
+                                ? 'border-accent-primary/30 bg-accent-primary/10 text-accent-primary'
+                                : 'border-border-subtle bg-bg-elevated text-text-secondary'
+                            }`}
+                          >
+                            {isDrive && <Cloud className="h-3 w-3" aria-hidden="true" />}
+                            {isDrive ? 'Google Drive' : 'Local'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              folder.isOnline
+                                ? 'bg-status-complete/10 text-status-complete'
+                                : 'bg-status-warning/10 text-status-warning'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                folder.isOnline ? 'bg-status-complete' : 'bg-status-warning'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            {folder.isOnline ? 'Online' : isDrive ? 'Offline' : 'Drive Offline'}
+                          </span>
+                          <p className="mt-1.5 whitespace-nowrap text-[11px] text-text-muted">
+                            Scanned: {formatTimestamp(folder.lastScannedAt)}
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-xs text-text-secondary">
+                          <div className="font-mono tabular-nums">
+                            {folder.playlistCount}{' '}
+                            {folder.playlistCount === 1 ? 'playlist' : 'playlists'}
+                          </div>
+                          <div className="mt-1 font-mono tabular-nums">
+                            {folder.videoCount} {folder.videoCount === 1 ? 'video' : 'videos'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          {isDrive ? (
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={String(folder.autoSyncIntervalMins)}
+                                onChange={(event) =>
+                                  updateDriveFolder.mutate({
+                                    rootId: folder.id,
+                                    autoSyncIntervalMins: Number(event.target.value),
+                                  })
+                                }
+                                disabled={autoSyncPending}
+                                aria-label={`Auto-sync interval for ${folder.name}`}
+                                title="Auto-sync interval"
+                                className="h-8 rounded-lg border border-border-subtle bg-bg-base px-2 text-xs text-text-primary focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30 disabled:opacity-60"
+                              >
+                                {DRIVE_SYNC_OPTIONS.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                                {hasCustomInterval && (
+                                  <option value={folder.autoSyncIntervalMins}>
+                                    {folder.autoSyncIntervalMins}m
+                                  </option>
+                                )}
+                              </select>
+                              {autoSyncPending && (
+                                <Loader2
+                                  className="h-3.5 w-3.5 animate-spin text-text-muted"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-text-muted">Manual</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isDrive) {
+                                  syncDriveRoot.mutate(folder.id);
+                                } else {
+                                  rescan.mutate(folder.id);
+                                }
+                              }}
+                              disabled={rowSyncing}
+                              title={isDrive ? 'Sync this Drive folder now' : 'Rescan this folder'}
+                              aria-label={`Sync Now: ${folder.name}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated px-2.5 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${rowSyncing ? 'animate-spin' : ''}`}
+                                aria-hidden="true"
+                              />
+                              <span className="hidden lg:inline">Sync Now</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteFolder.reset();
+                                setFolderToDelete(folder);
+                              }}
+                              aria-label={`Remove ${folder.name}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-status-danger/50 hover:bg-status-danger/10 hover:text-status-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-status-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="hidden lg:inline">Remove</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-                    <p
-                      className="mt-1 truncate font-mono text-xs text-text-secondary"
-                      title={folder.absPath}
-                    >
-                      {folder.absPath}
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-text-secondary">
-                      <span className="font-mono tabular-nums">
-                        {folder.playlistCount}{' '}
-                        {folder.playlistCount === 1 ? 'playlist' : 'playlists'}
-                      </span>
-                      <span className="text-border-subtle" aria-hidden="true">
-                        •
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {folder.videoCount} {folder.videoCount === 1 ? 'video' : 'videos'}
-                      </span>
-                      <span className="text-border-subtle" aria-hidden="true">
-                        •
-                      </span>
-                      <span>Scanned: {formatTimestamp(folder.lastScannedAt)}</span>
-                      {folder.defaultExam && (
-                        <>
-                          <span className="text-border-subtle" aria-hidden="true">
-                            •
-                          </span>
-                          <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[11px] text-text-secondary">
-                            {folder.defaultExam}
-                          </span>
-                        </>
-                      )}
-                      {folder.defaultSubject && (
-                        <>
-                          <span className="text-border-subtle" aria-hidden="true">
-                            •
-                          </span>
-                          <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[11px] text-text-secondary">
-                            {folder.defaultSubject}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deleteFolder.reset();
-                      setFolderToDelete(folder);
-                    }}
-                    aria-label={`Remove ${folder.name}`}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-status-danger/50 hover:bg-status-danger/10 hover:text-status-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-status-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Remove</span>
-                  </button>
-                </div>
-              </article>
-            ))}
+          {(rescan.isError || syncDriveRoot.isError || updateDriveFolder.isError) && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-xs text-status-warning">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {rescan.error instanceof Error
+                  ? rescan.error.message
+                  : syncDriveRoot.error instanceof Error
+                    ? syncDriveRoot.error.message
+                    : updateDriveFolder.error instanceof Error
+                      ? updateDriveFolder.error.message
+                      : 'Folder action failed.'}
+              </span>
+            </div>
+          )}
         </div>
       </section>
+
+      <GoogleDriveSettingsSection />
 
       <section className="mt-8 grid gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
@@ -531,10 +656,11 @@ export function SettingsPage() {
             <FolderOpen className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="text-sm font-semibold text-text-primary">100% Local & Offline</h2>
+            <h2 className="text-sm font-semibold text-text-primary">Local-First & Offline Ready</h2>
             <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-              Folders are indexed on this machine only. No cloud accounts, external APIs, or
-              tracking requests are used.
+              Local folders, notes, progress, and analytics stay on this machine and work fully
+              offline. Optional Google Drive access is read-only and only runs for folders you
+              explicitly select.
             </p>
           </div>
         </div>
@@ -556,7 +682,9 @@ export function SettingsPage() {
               </span>
               <br />
               <span className="mt-2 block">
-                This only removes the folder from PrepStream. Files on disk are never deleted.
+                {folderToDelete.sourceType === 'GDRIVE'
+                  ? 'This only removes the folder from PrepStream. Files in Google Drive are never modified or deleted.'
+                  : 'This only removes the folder from PrepStream. Files on disk are never deleted.'}
               </span>
             </>
           ) : null

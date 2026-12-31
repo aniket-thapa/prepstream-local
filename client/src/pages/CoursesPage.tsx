@@ -2,8 +2,10 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Cloud,
   FolderOpen,
   FolderPlus,
+  HardDrive,
   Library,
   Loader2,
   RefreshCw,
@@ -34,6 +36,7 @@ export function CoursesPage() {
   const [examTag, setExamTag] = useState('');
   const [subject, setSubject] = useState('');
   const [teacher, setTeacher] = useState('');
+  const [sourceType, setSourceType] = useState<'' | 'LOCAL' | 'GDRIVE'>('');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<NonNullable<PlaylistFilters['sort']>>('recent');
   const [editing, setEditing] = useState<PlaylistSummary | null>(null);
@@ -41,7 +44,7 @@ export function CoursesPage() {
 
   const deferredSearch = useDeferredValue(search);
   const syncQuery = useSyncCompletionInvalidation();
-  const isScanning = syncQuery.data?.isScanning ?? false;
+  const isScanning = Boolean(syncQuery.data?.isScanning || syncQuery.data?.isDriveSyncing);
   const rescan = useRescanFolders();
 
   const allQuery = usePlaylists({});
@@ -51,6 +54,7 @@ export function CoursesPage() {
     examTag: examTag || undefined,
     subject: subject || undefined,
     teacher: teacher || undefined,
+    sourceType: sourceType || undefined,
     search: deferredSearch.trim() || undefined,
     sort,
   };
@@ -73,11 +77,14 @@ export function CoursesPage() {
     [allPlaylists],
   );
 
-  const hasActiveFilters = Boolean(examTag || subject || teacher || search.trim());
+  const hasActiveFilters = Boolean(
+    examTag || subject || teacher || sourceType || search.trim(),
+  );
   const clearFilters = () => {
     setExamTag('');
     setSubject('');
     setTeacher('');
+    setSourceType('');
     setSearch('');
   };
 
@@ -103,7 +110,7 @@ export function CoursesPage() {
             Courses &amp; Playlists
           </h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Folder playlists indexed from your local lecture roots.
+            Folder playlists indexed from your local lecture roots and selected Google Drive folders.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -155,6 +162,35 @@ export function CoursesPage() {
         >
           Custom Playlists
         </button>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {(
+          [
+            { value: '', label: 'All', icon: null },
+            { value: 'LOCAL', label: 'Local', icon: HardDrive },
+            { value: 'GDRIVE', label: 'Google Drive', icon: Cloud },
+          ] as const
+        ).map((option) => {
+          const Icon = option.icon;
+          const active = sourceType === option.value;
+          return (
+            <button
+              key={option.value || 'all'}
+              type="button"
+              onClick={() => setSourceType(option.value)}
+              aria-pressed={active}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                active
+                  ? 'border-accent-primary bg-accent-primary/15 text-accent-primary'
+                  : 'border-border-subtle bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+              }`}
+            >
+              {Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
+              {option.label}
+            </button>
+          );
+        })}
       </div>
 
       {view === 'custom' ? (
@@ -346,7 +382,7 @@ export function CoursesPage() {
             No playlists match these filters
           </h2>
           <p className="mt-1 text-sm text-text-secondary">
-            Try a different exam, subject, teacher, or search term.
+            Try a different source, exam, subject, teacher, or search term.
           </p>
           <button
             type="button"

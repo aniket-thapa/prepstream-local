@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Circle,
+  Cloud,
   ExternalLink,
   FileText,
   Gauge,
@@ -330,8 +331,9 @@ export function WatchPage() {
     optimizeError ?? video.optimizationError ?? null;
   const driveMissing = video.isMissing || !playlist.isOnline;
 
+  const isDriveVideo = video.sourceType === 'GDRIVE' || playlist.sourceType === 'GDRIVE';
   const optimizeBanner =
-    !video.isBrowserCompatible && !video.hasOptimizedCopy ? (
+    !isDriveVideo && !video.isBrowserCompatible && !video.hasOptimizedCopy ? (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-sm text-status-warning">
         <div className="flex min-w-0 items-start gap-2.5">
           {isOptimizing ? (
@@ -395,6 +397,15 @@ export function WatchPage() {
             {video.title}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+            {isDriveVideo && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-accent-primary/30 bg-accent-primary/10 px-2 py-0.5 text-[10px] font-medium text-accent-primary"
+                title="Streaming from Google Drive"
+              >
+                <Cloud className="h-3 w-3" aria-hidden="true" />
+                Cloud
+              </span>
+            )}
             <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium">
               {playlist.examTag}
             </span>

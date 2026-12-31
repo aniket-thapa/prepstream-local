@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ListVideo, Search, X } from 'lucide-react';
-import { useToggleComplete } from '../../api/hooks';
+import { Cloud, ListVideo, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { useSyncDrivePlaylist, useToggleComplete } from '../../api/hooks';
 import type { PlaylistDetail, PlaylistVideo } from '../../api/types';
 import { formatSpeed } from '../../utils/format';
 import { RemainingTimeBadge } from './RemainingTimeBadge';
@@ -22,6 +22,8 @@ export function PlaylistQueuePanel({
   const listRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLDivElement>(null);
   const toggleComplete = useToggleComplete();
+  const syncDrivePlaylist = useSyncDrivePlaylist();
+  const isDrive = playlist.sourceType === 'GDRIVE';
 
   const videos = playlist.videos;
 
@@ -102,10 +104,44 @@ export function PlaylistQueuePanel({
               {playlist.title}
             </h2>
           </div>
-          <span className="shrink-0 rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-text-secondary">
-            {playlist.examTag}
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isDrive && (
+              <>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-accent-primary/30 bg-accent-primary/10 px-2 py-0.5 text-[10px] font-medium text-accent-primary"
+                  title="Google Drive playlist"
+                >
+                  <Cloud className="h-3 w-3" aria-hidden="true" />
+                  Cloud
+                </span>
+                <button
+                  type="button"
+                  onClick={() => syncDrivePlaylist.mutate(playlist.id)}
+                  disabled={syncDrivePlaylist.isPending}
+                  title="Sync Folder"
+                  aria-label="Sync Google Drive folder"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-border-subtle bg-bg-elevated text-text-secondary transition-colors hover:bg-bg-hover hover:text-accent-hover disabled:opacity-60"
+                >
+                  {syncDrivePlaylist.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </>
+            )}
+            <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-text-secondary">
+              {playlist.examTag}
+            </span>
+          </div>
         </div>
+        {isDrive && syncDrivePlaylist.isError && (
+          <p className="mt-1.5 text-[11px] text-status-warning">
+            {syncDrivePlaylist.error instanceof Error
+              ? syncDrivePlaylist.error.message
+              : 'Unable to sync Drive folder.'}
+          </p>
+        )}
 
         <p className="mt-1.5 truncate text-[11px] text-text-muted">
           {playlist.subject} · {playlist.teacher}

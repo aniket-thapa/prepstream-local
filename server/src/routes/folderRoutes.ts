@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db/prisma.js';
-import { triggerDriveSync } from '../services/gdriveSyncService.js';
+import { isDriveSyncRunning, triggerDriveSync } from '../services/gdriveSyncService.js';
 import { getSyncStatus, triggerSync } from '../services/syncService.js';
 import { refreshWatchers } from '../services/watcherService.js';
 import { toRootFolderDto } from '../utils/dto.js';
@@ -54,7 +54,7 @@ folderRouter.get('/folders', async (_req, res) => {
 });
 
 folderRouter.get('/folders/sync-status', (_req, res) => {
-  res.json(getSyncStatus());
+  res.json({ ...getSyncStatus(), isDriveSyncing: isDriveSyncRunning() });
 });
 
 folderRouter.post('/folders/rescan', async (req, res) => {
@@ -79,7 +79,7 @@ folderRouter.post('/folders/rescan', async (req, res) => {
         started: true,
         folderId: folder.id,
         sourceType: 'GDRIVE',
-        status: getSyncStatus(),
+        status: { ...getSyncStatus(), isDriveSyncing: isDriveSyncRunning() },
       });
       return;
     }

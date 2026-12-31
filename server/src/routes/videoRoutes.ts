@@ -106,6 +106,8 @@ videoRouter.get('/videos/:id', async (req, res) => {
   res.json({
     id: video.id,
     playlistId: video.playlistId,
+    sourceType: video.sourceType,
+    driveFileId: video.driveFileId,
     title: video.title,
     fileName: video.fileName,
     fileSizeBytes: Number(video.fileSizeBytes),
@@ -148,6 +150,7 @@ videoRouter.get('/videos/:id', async (req, res) => {
       id: video.playlist.id,
       rootFolderId: video.playlist.rootFolderId,
       rootFolderName: video.playlist.rootFolder.name,
+      sourceType: video.playlist.sourceType,
       title: video.playlist.title,
       folderPath: video.playlist.folderPath,
       examTag: video.playlist.examTag,
@@ -184,6 +187,10 @@ videoRouter.post('/videos/:id/optimize', async (req, res) => {
   const video = await prisma.video.findUnique({ where: { id: parsed.data.id } });
   if (!video) {
     throw new HttpError(404, 'Video not found');
+  }
+
+  if (video.sourceType === 'GDRIVE') {
+    throw new HttpError(400, 'Local MP4 optimization is only available for local disk files');
   }
 
   await assertPathWithinRegisteredRoots(video.filePath);

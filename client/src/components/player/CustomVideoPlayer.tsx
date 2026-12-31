@@ -26,6 +26,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { api, getStoredProfileId } from '../../api/client';
@@ -268,6 +269,8 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     const [resumeToast, setResumeToast] = useState<number | null>(null);
     const [dragTime, setDragTime] = useState<number | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
+    const [driveOffline, setDriveOffline] = useState(false);
+    const durationBackfillRequestedRef = useRef(false);
 
     const streamOffsetRef = useRef(0);
     const pendingSeekRef = useRef<number | null>(null);
@@ -731,6 +734,8 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       if (!el) return;
       unmountedRef.current = false;
       setLoadError(null);
+      setDriveOffline(false);
+      durationBackfillRequestedRef.current = false;
       setIsEnded(false);
       setEndedOverlay(null);
       setResumeToast(null);
@@ -779,6 +784,29 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       // This effect intentionally runs once per mounted player (WatchPage keys by video id).
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [video.id]);
+
+    const handleRetryStream = useCallback(() => {
+      const el = videoRef.current;
+      if (!el) return;
+      const current = Math.max(0, lastKnownTimeRef.current);
+      setLoadError(null);
+      setDriveOffline(false);
+      hasLoadedRef.current = false;
+      initialLoadHandledRef.current = true;
+      shouldPlayAfterLoadRef.current = true;
+      if (useDirectSource) {
+        streamOffsetRef.current = 0;
+        pendingSeekRef.current = current > 1 ? current : null;
+        el.src = `/api/stream/video/${video.id}`;
+      } else {
+        streamOffsetRef.current = current;
+        pendingSeekRef.current = null;
+        el.src = `/api/stream/transcode/${video.id}?start=${current.toFixed(3)}`;
+      }
+      setVirtualTime(current);
+      el.load();
+      void el.play().catch(() => undefined);
+    }, [useDirectSource, video.id]);
 
     useEffect(() => {
       return () => {
@@ -1165,6 +1193,25 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       const rawDuration = el.duration;
       if (Number.isFinite(rawDuration) && rawDuration > 0) {
         setMetaDuration(rawDuration);
+        if (
+          video.sourceType === 'GDRIVE' &&
+          video.durationSec <= 0 &&
+          rawDuration > 0 &&
+          !durationBackfillRequestedRef.current
+        ) {
+          durationBackfillRequestedRef.current = true;
+          void api
+            .patch(`/api/videos/${encodeURIComponent(video.id)}/duration`, {
+              durationSec: rawDuration,
+            })
+            .then(() => {
+              void queryClient.invalidateQueries({ queryKey: ['video', video.id] });
+              void queryClient.invalidateQueries({ queryKey: ['playlist'] });
+              void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+              void queryClient.invalidateQueries({ queryKey: ['home'] });
+            })
+            .catch(() => undefined);
+        }
       }
 
       try {
@@ -1293,6 +1340,48 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       if (!el.currentSrc && !el.getAttribute('src')) {
         return;
       }
+
+      if (video.sourceType === 'GDRIVE') {
+        const checkOffline = async () => {
+          let offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          if (!offline) {
+            try {
+              const response = await fetch(
+                `/api/stream/video/${encodeURIComponent(video.id)}`,
+                { headers: { Range: 'bytes=0-0' } },
+              );
+              if (
+                response.status === 502 ||
+                response.status === 503 ||
+                response.status === 401 ||
+                response.status === 504
+              ) {
+                offline = true;
+              } else {
+                void response.body?.cancel().catch(() => undefined);
+              }
+            } catch {
+              offline = true;
+            }
+          }
+          if (unmountedRef.current) return;
+          if (offline) {
+            setIsPlaying(false);
+            isPlayingRef.current = false;
+            setLoadError(null);
+            setDriveOffline(true);
+          } else {
+            setLoadError(
+              code === 4
+                ? 'This video format could not be played in the browser.'
+                : 'The video stream could not be loaded.',
+            );
+          }
+        };
+        void checkOffline();
+        return;
+      }
+
       setLoadError(
         code === 4
           ? 'This video format could not be played in the browser.'
@@ -1596,11 +1685,34 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           </div>
         )}
 
-        {loadError && (
+        {driveOffline && (
+          <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/92 p-6 text-center">
+            <WifiOff className="h-8 w-8 text-status-warning" aria-hidden="true" />
+            <p className="max-w-md text-sm font-medium text-text-primary">
+              Offline — Connect to the internet to stream this Google Drive lecture
+            </p>
+            <button
+              type="button"
+              onClick={handleRetryStream}
+              className="rounded-lg bg-accent-primary px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {loadError && !driveOffline && (
           <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black/92 p-6 text-center">
             <AlertTriangle className="h-8 w-8 text-status-warning" aria-hidden="true" />
             <p className="text-sm font-medium text-text-primary">Unable to play this lecture</p>
             <p className="max-w-sm text-xs text-text-secondary">{loadError}</p>
+            <button
+              type="button"
+              onClick={handleRetryStream}
+              className="mt-1 rounded-lg border border-border-subtle bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+            >
+              Retry
+            </button>
           </div>
         )}
 
