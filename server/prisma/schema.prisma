@@ -22,17 +22,46 @@ model Profile {
   studySessions   StudySession[]
 }
 
-model RootFolder {
-  id             String     @id @default(cuid())
-  name           String
-  absPath        String     @unique
-  defaultExam    String?    // e.g., "SSC CGL", "UPSC", "GATE CS", "IBPS", "RRB"
-  defaultSubject String?
-  isOnline       Boolean    @default(true)
-  lastScannedAt  DateTime?
-  createdAt      DateTime   @default(now())
+model GoogleOAuthConfig {
+  id           String   @id @default("singleton")
+  clientId     String
+  clientSecret String
+  updatedAt    DateTime @updatedAt
+}
 
-  playlists      Playlist[]
+model GoogleDriveAccount {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  displayName  String       @default("")
+  accessToken  String
+  refreshToken String
+  tokenExpiry  DateTime
+  isConnected  Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  rootFolders  RootFolder[]
+}
+
+model RootFolder {
+  id                   String     @id @default(cuid())
+  name                 String
+  absPath              String     @unique
+  defaultExam          String?    // e.g., "SSC CGL", "UPSC", "GATE CS", "IBPS", "RRB"
+  defaultSubject       String?
+  isOnline             Boolean    @default(true)
+  lastScannedAt        DateTime?
+  createdAt            DateTime   @default(now())
+  sourceType           String     @default("LOCAL")
+  driveAccountId       String?
+  driveAccount         GoogleDriveAccount? @relation(fields: [driveAccountId], references: [id], onDelete: Cascade)
+  driveFolderId        String?
+  autoSyncIntervalMins Int        @default(30)
+
+  playlists            Playlist[]
+
+  @@index([sourceType])
+  @@index([driveAccountId])
 }
 
 model Playlist {
@@ -50,6 +79,8 @@ model Playlist {
   lastOpenedAt      DateTime?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+  sourceType        String          @default("LOCAL")
+  driveFolderId     String?
 
   videos            Video[]
   documents         StudyDocument[]
@@ -81,6 +112,10 @@ model Video {
   isMissing           Boolean  @default(false) // Soft flag if drive unplugged or file removed
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+  sourceType          String   @default("LOCAL")
+  driveAccountId      String?
+  driveFileId         String?  @unique
+  mimeType            String?
 
   progress            VideoProgress[]
   watchHistory        WatchHistory[]
@@ -102,6 +137,10 @@ model StudyDocument {
   fileType      String   // "pdf" | "image" | "txt"
   isMissing     Boolean  @default(false)
   createdAt     DateTime @default(now())
+  sourceType    String   @default("LOCAL")
+  driveAccountId String?
+  driveFileId   String?  @unique
+  mimeType      String?
 
   @@index([playlistId])
 }

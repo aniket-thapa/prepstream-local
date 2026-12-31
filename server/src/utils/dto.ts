@@ -14,12 +14,18 @@ export interface RootFolderDto {
   isOnline: boolean;
   lastScannedAt: string | null;
   createdAt: string;
+  sourceType: string;
+  driveAccountId: string | null;
+  driveAccountEmail: string | null;
+  driveFolderId: string | null;
+  autoSyncIntervalMins: number;
   playlistCount: number;
   videoCount: number;
 }
 
 interface RootFolderWithPlaylists extends RootFolder {
   playlists: Array<{ _count: { videos: number } }>;
+  driveAccount?: { email: string } | null;
 }
 
 export function toRootFolderDto(folder: RootFolderWithPlaylists): RootFolderDto {
@@ -32,6 +38,11 @@ export function toRootFolderDto(folder: RootFolderWithPlaylists): RootFolderDto 
     isOnline: folder.isOnline,
     lastScannedAt: folder.lastScannedAt ? folder.lastScannedAt.toISOString() : null,
     createdAt: folder.createdAt.toISOString(),
+    sourceType: folder.sourceType,
+    driveAccountId: folder.driveAccountId,
+    driveAccountEmail: folder.driveAccount?.email ?? null,
+    driveFolderId: folder.driveFolderId,
+    autoSyncIntervalMins: folder.autoSyncIntervalMins,
     playlistCount: folder.playlists.length,
     videoCount: folder.playlists.reduce((sum, playlist) => sum + playlist._count.videos, 0),
   };

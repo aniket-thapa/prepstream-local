@@ -8,6 +8,7 @@ import { analyticsRouter } from './routes/analyticsRoutes.js';
 import { customPlaylistRouter } from './routes/customPlaylistRoutes.js';
 import { folderRouter } from './routes/folderRoutes.js';
 import { fsRouter } from './routes/fsRoutes.js';
+import { gdriveRouter } from './routes/gdriveRoutes.js';
 import { healthRouter } from './routes/healthRoutes.js';
 import { historyRouter } from './routes/historyRoutes.js';
 import { homeRouter } from './routes/homeRoutes.js';
@@ -19,6 +20,7 @@ import { searchRouter } from './routes/searchRoutes.js';
 import { streamRouter } from './routes/streamRoutes.js';
 import { videoRouter } from './routes/videoRoutes.js';
 import { openBrowser, probePrepStream } from './services/browserService.js';
+import { startGdriveAutoSync, stopGdriveAutoSync } from './services/gdriveSyncService.js';
 import { initMediaTools } from './services/mediaService.js';
 import { detectLanUrl } from './services/networkService.js';
 import { triggerSync } from './services/syncService.js';
@@ -44,6 +46,7 @@ app.use('/api', customPlaylistRouter);
 app.use('/api', searchRouter);
 app.use('/api', analyticsRouter);
 app.use('/api', profileRouter);
+app.use('/api', gdriveRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found' });
@@ -113,12 +116,14 @@ async function start(): Promise<void> {
 
   void refreshWatchers();
   void triggerSync().then(() => refreshWatchers());
+  startGdriveAutoSync();
 
   server.on('error', (error) => {
     console.error('[server] Server error:', error);
   });
 
   const shutdown = async () => {
+    stopGdriveAutoSync();
     server.close();
     await closeWatchers();
     await disconnectDatabase();

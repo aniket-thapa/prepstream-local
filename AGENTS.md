@@ -9,6 +9,7 @@ Before editing or creating any file in a session:
    - Frontend UI, Tailwind styling, layout, or pages -> `dark-ui-architect`
    - Video player, speed, shortcuts, A-B loop, or resume beacon -> `youtube-player-specialist`
    - Finishing a phase or auditing bugs -> `session-qa-verifier`
+   - Google Drive OAuth, selective Drive sync, or Drive streaming proxy -> `gdrive-cloud-sync`
 
 ## 2. Zero-Hallucination Rules (Strict)
 - NEVER invent npm packages, version numbers, or APIs from memory. Check `package.json` and installed `node_modules` types first.
@@ -18,6 +19,7 @@ Before editing or creating any file in a session:
 - NEVER add light mode or a theme toggle. Dark mode only (`#0B0D10` canvas).
 - NEVER use `fluent-ffmpeg` (unmaintained) or `chokidar` glob patterns (removed in v4). Use `node:child_process` (`execFile`/`spawn`) and JS extension filtering.
 - NEVER run destructive filesystem commands on user lecture folders. Only touch files inside this repo and `./data/`.
+- Local library features MUST remain 100% offline with zero external CDNs or Google Fonts. The ONLY permitted outbound server-side network calls are Google OAuth / Drive API v3 calls explicitly triggered for `sourceType === "GDRIVE"` roots.
 
 ## 3. Architecture & Coding Guardrails
 - **Monorepo:** Strict TypeScript in both `/server` and `/client`.

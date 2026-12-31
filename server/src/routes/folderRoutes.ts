@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db/prisma.js';
+import { triggerDriveSync } from '../services/gdriveSyncService.js';
 import { getSyncStatus, triggerSync } from '../services/syncService.js';
 import { refreshWatchers } from '../services/watcherService.js';
 import { toRootFolderDto } from '../utils/dto.js';
@@ -43,6 +44,9 @@ folderRouter.get('/folders', async (_req, res) => {
           _count: { select: { videos: true } },
         },
       },
+      driveAccount: {
+        select: { email: true },
+      },
     },
   });
 
@@ -69,12 +73,31 @@ folderRouter.post('/folders/rescan', async (req, res) => {
     if (!folder) {
       throw new HttpError(404, 'Folder not found');
     }
+    if (folder.sourceType === 'GDRIVE') {
+      void triggerDriveSync(folder.id);
+      res.json({
+        started: true,
+        folderId: folder.id,
+        sourceType: 'GDRIVE',
+        status: getSyncStatus(),
+      });
+      return;
+    }
+    void triggerSync(folderId).then(() => refreshWatchers());
+    res.json({
+      started: true,
+      folderId,
+      sourceType: 'LOCAL',
+      status: getSyncStatus(),
+    });
+    return;
   }
 
-  void triggerSync(folderId).then(() => refreshWatchers());
+  void triggerSync().then(() => refreshWatchers());
+  void triggerDriveSync();
   res.json({
     started: true,
-    folderId: folderId ?? null,
+    folderId: null,
     status: getSyncStatus(),
   });
 });
@@ -123,6 +146,7 @@ folderRouter.post('/folders', async (req, res) => {
         defaultExam: parsed.data.defaultExam ?? null,
         defaultSubject: parsed.data.defaultSubject ?? null,
         isOnline: true,
+        sourceType: 'LOCAL',
       },
       include: {
         playlists: {

@@ -79,10 +79,13 @@ async function drainSyncQueue(): Promise<void> {
 
     let folders: RootFolder[];
     if (runAll) {
-      folders = await prisma.rootFolder.findMany({ orderBy: { createdAt: 'asc' } });
+      folders = await prisma.rootFolder.findMany({
+        where: { sourceType: 'LOCAL' },
+        orderBy: { createdAt: 'asc' },
+      });
     } else if (ids.length > 0) {
       folders = await prisma.rootFolder.findMany({
-        where: { id: { in: ids } },
+        where: { id: { in: ids }, sourceType: 'LOCAL' },
         orderBy: { createdAt: 'asc' },
       });
     } else {
@@ -447,6 +450,9 @@ async function markRootOffline(root: RootFolder): Promise<void> {
 }
 
 async function syncRootFolder(root: RootFolder): Promise<void> {
+  if (root.sourceType !== 'LOCAL') {
+    return;
+  }
   const rootAbs = path.resolve(root.absPath);
 
   let rootIsDirectory = false;

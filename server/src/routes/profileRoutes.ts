@@ -76,14 +76,15 @@ function toProfileDto(profile: ProfileWithState) {
 }
 
 const videoRefShape = {
+  driveFileId: z.string().trim().max(300).optional(),
   fileHash: z.string().trim().max(128).optional(),
   fileName: z.string().trim().max(500).optional(),
 };
 
 const videoRefSchema = z
   .object(videoRefShape)
-  .refine((value) => Boolean(value.fileHash || value.fileName), {
-    message: 'fileHash or fileName is required',
+  .refine((value) => Boolean(value.driveFileId || value.fileHash || value.fileName), {
+    message: 'driveFileId, fileHash, or fileName is required',
   });
 
 const playlistBackupSchema = z
@@ -271,12 +272,12 @@ profileRouter.get('/profiles/export', async (req, res) => {
     prisma.videoProgress.findMany({
       where: { profileId: profile.id },
       orderBy: { updatedAt: 'asc' },
-      include: { video: { select: { fileHash: true, fileName: true } } },
+      include: { video: { select: { driveFileId: true, fileHash: true, fileName: true } } },
     }),
     prisma.bookmarkNote.findMany({
       where: { profileId: profile.id },
       orderBy: { createdAt: 'asc' },
-      include: { video: { select: { fileHash: true, fileName: true } } },
+      include: { video: { select: { driveFileId: true, fileHash: true, fileName: true } } },
     }),
     prisma.customPlaylist.findMany({
       where: { profileId: profile.id },
@@ -284,7 +285,9 @@ profileRouter.get('/profiles/export', async (req, res) => {
       include: {
         items: {
           orderBy: { sortOrder: 'asc' },
-          include: { video: { select: { fileHash: true, fileName: true } } },
+          include: {
+            video: { select: { driveFileId: true, fileHash: true, fileName: true } },
+          },
         },
       },
     }),
@@ -301,6 +304,7 @@ profileRouter.get('/profiles/export', async (req, res) => {
     },
     playlists,
     progress: progressRows.map((row) => ({
+      ...(row.video.driveFileId ? { driveFileId: row.video.driveFileId } : {}),
       fileHash: row.video.fileHash,
       fileName: row.video.fileName,
       lastPositionSec: row.lastPositionSec,
@@ -309,6 +313,7 @@ profileRouter.get('/profiles/export', async (req, res) => {
       completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     })),
     notes: notes.map((note) => ({
+      ...(note.video.driveFileId ? { driveFileId: note.video.driveFileId } : {}),
       fileHash: note.video.fileHash,
       fileName: note.video.fileName,
       timestampSec: note.timestampSec,
@@ -322,6 +327,7 @@ profileRouter.get('/profiles/export', async (req, res) => {
       description: playlist.description,
       isSystem: playlist.isSystem,
       items: playlist.items.map((item) => ({
+        ...(item.video.driveFileId ? { driveFileId: item.video.driveFileId } : {}),
         fileHash: item.video.fileHash,
         fileName: item.video.fileName,
         sortOrder: item.sortOrder,
@@ -355,17 +361,21 @@ profileRouter.post('/profiles/import', async (req, res) => {
 
   const [allVideos, allPlaylists] = await Promise.all([
     prisma.video.findMany({
-      select: { id: true, fileHash: true, fileName: true, durationSec: true },
+      select: { id: true, driveFileId: true, fileHash: true, fileName: true, durationSec: true },
     }),
     prisma.playlist.findMany({
       select: { id: true, folderPath: true, title: true },
     }),
   ]);
 
+  const videosByDriveId = new Map<string, (typeof allVideos)[number]>();
   const videosByHash = new Map<string, (typeof allVideos)[number]>();
   const videosByName = new Map<string, (typeof allVideos)[number]>();
   const videosByNameLower = new Map<string, (typeof allVideos)[number]>();
   for (const video of allVideos) {
+    if (video.driveFileId && !videosByDriveId.has(video.driveFileId)) {
+      videosByDriveId.set(video.driveFileId, video);
+    }
     if (!videosByHash.has(video.fileHash)) {
       videosByHash.set(video.fileHash, video);
     }
@@ -378,7 +388,13 @@ profileRouter.post('/profiles/import', async (req, res) => {
     }
   }
 
-  const resolveVideo = (ref: { fileHash?: string; fileName?: string }) => {
+  const resolveVideo = (ref: { driveFileId?: string; fileHash?: string; fileName?: string }) => {
+    if (ref.driveFileId) {
+      const byDriveId = videosByDriveId.get(ref.driveFileId);
+      if (byDriveId) {
+        return byDriveId;
+      }
+    }
     if (ref.fileHash) {
       const byHash = videosByHash.get(ref.fileHash);
       if (byHash) {

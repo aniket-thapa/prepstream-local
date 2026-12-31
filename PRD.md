@@ -724,3 +724,174 @@ Instruct the AI coding agent to build and verify sequentially in **5 strict phas
 
 * Implement Profile Switcher (`X-Profile-Id`), LAN IP + offline QR code modal, JSON Export/Import, Vite production build piped into `server/public`, single-port auto-browser open, `launch.sh` / `install-desktop-shortcut.sh` / `launch.bat` / `launch.command`, and `Dockerfile` + `docker-compose.yml`.
 * **Verify:** Single-click launch opens `http://localhost:3456` with zero console errors, zero external network requests in DevTools Network tab, and streams smoothly to a phone on the same Wi-Fi via the QR code.
+
+---
+
+## 11. Phase 6: Selective Google Drive Integration (Hybrid Local + Cloud Mode)
+
+### 11.1 Core Goals & Guardrails
+1. **Selective Folder Sync Only:** Never index the user's entire Google Drive. The user browses their Google Drive (My Drive, Shared with Me, or Search) inside a dedicated modal and registers **only the specific folders** they select.
+2. **Automatic & On-Demand Updates:** Selected Drive folders stay updated when new lectures are added, renamed, moved inside the folder, or deleted—via a manual **"Sync Now"** button (global + per-playlist), plus an optional background auto-sync interval (default every 30 minutes while online).
+3. **Zero Regression to 100% Offline Local Mode:** Local folders MUST keep working identically when the machine has zero internet connectivity. When offline, Drive playlists remain visible with locally cached thumbnails, progress bars, and searchable notes; attempting to play a Drive video offline shows a clean dark offline state with a Retry button.
+4. **Zero Bloat Dependency Rule:** Use Node 22's built-in `fetch` and `node:stream` (`Readable.fromWeb`) for Google OAuth 2.0 and Drive API v3 calls. Do **NOT** install the heavy `googleapis` npm package.
+5. **Read-Only Scope & Token Privacy:** Request strictly `https://www.googleapis.com/auth/drive.readonly` + `https://www.googleapis.com/auth/userinfo.email` + `https://www.googleapis.com/auth/userinfo.profile`. NEVER return `accessToken`, `refreshToken`, or `clientSecret` in any API response.
+
+### 11.2 Non-Breaking Prisma Schema Additions (`server/prisma/schema.prisma`)
+Add these models and nullable/defaulted columns so all existing local data migrates cleanly via `prisma db push`:
+
+```prisma
+model GoogleOAuthConfig {
+  id           String   @id @default("singleton")
+  clientId     String
+  clientSecret String
+  updatedAt    DateTime @updatedAt
+}
+
+model GoogleDriveAccount {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  displayName  String       @default("")
+  accessToken  String
+  refreshToken String
+  tokenExpiry  DateTime
+  isConnected  Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  rootFolders  RootFolder[]
+}
+
+```
+
+Extend existing models with these exact fields (keep all existing fields unchanged):
+
+* **`RootFolder`**:
+* `sourceType String @default("LOCAL")` (`"LOCAL"` | `"GDRIVE"`)
+* `driveAccountId String?` (`driveAccount GoogleDriveAccount? @relation(fields: [driveAccountId], references: [id], onDelete: Cascade)`)
+* `driveFolderId String?`
+* `autoSyncIntervalMins Int @default(30)` (0 = manual only)
+* *Convention:* For `GDRIVE` roots, set `absPath` to deterministic virtual URI `gdrive://<driveAccountId>/<driveFolderId>` so existing `@unique` constraints remain valid.
+
+
+* **`Playlist`**:
+* `sourceType String @default("LOCAL")`
+* `driveFolderId String?`
+* *Convention:* For `GDRIVE` playlists, set `folderPath` to `gdrive://<driveAccountId>/<driveFolderId>`.
+
+
+* **`Video`**:
+* `sourceType String @default("LOCAL")`
+* `driveAccountId String?`
+* `driveFileId String? @unique`
+* `mimeType String?`
+* *Convention:* For `GDRIVE` videos, set `filePath` to `gdrive://<driveAccountId>/<driveFileId>` and `fileHash` to `md5Checksum ?? "gdrive:" + driveFileId + ":" + size`.
+
+
+* **`StudyDocument`**:
+* `sourceType String @default("LOCAL")`
+* `driveAccountId String?`
+* `driveFileId String? @unique`
+* `mimeType String?`
+* *Convention:* For `GDRIVE` documents, set `filePath` to `gdrive://<driveAccountId>/<driveFileId>`.
+
+
+
+### 11.3 OAuth 2.0 & Token Refresh Specification (`server/src/services/gdriveAuthService.ts`)
+
+1. **Credentials Resolution:** Load `clientId` and `clientSecret` from `GoogleOAuthConfig` in SQLite, falling back to `process.env.GOOGLE_CLIENT_ID` and `process.env.GOOGLE_CLIENT_SECRET`.
+2. **Redirect URI:** `http://localhost:${PORT}/api/gdrive/callback` (default `http://localhost:3456/api/gdrive/callback`).
+3. **OAuth URL Generation:** Include `access_type=offline`, `include_granted_scopes=true`, `response_type=code`, and `prompt=select_account` (use `prompt=consent` ONLY when no `refreshToken` is stored for that account, to avoid burning Google's refresh-token limit). Include a short-lived CSRF `state` token stored in memory.
+4. **Token Refresh Mutex:** Maintain an in-memory `Map<string, Promise<string>>` keyed by `accountId`. When `tokenExpiry` is within 5 minutes of `Date.now()`, coalesce all concurrent streaming/API requests onto the single in-flight refresh promise, persist the new `accessToken` + `tokenExpiry` (and updated `refreshToken` if Google returns one) to SQLite, and return the token.
+5. **Revocation Handling:** If Google returns `invalid_grant`, mark `GoogleDriveAccount.isConnected = false` and surface a clear `"Reconnect Google Drive"` banner in Settings without deleting any indexed playlists, progress, or notes.
+
+### 11.4 Selective Folder Browser & Scoped Diff Sync (`server/src/services/gdriveSyncService.ts`)
+
+1. **Drive Folder Browser (`GET /api/gdrive/accounts/:accountId/browse`):**
+* Supports `mode=mydrive` (default, `parentId=root`), `mode=shared` (`sharedWithMe = true`), and `search=<query>`.
+* Queries Drive API v3 `files.list` restricted strictly to `mimeType = 'application/vnd.google-apps.folder' and trashed = false` with `supportsAllDrives=true&includeItemsFromAllDrives=true`.
+* Annotates each returned folder with `alreadyAdded: boolean` if its ID is already in `RootFolder`.
+
+
+2. **Scoped Recursive Diff Sync (Selected Folders Only):**
+* Walks ONLY the subtree starting at a registered `RootFolder.driveFolderId` using paginated `files.list` (`pageSize=1000`, `fields=nextPageToken,files(id,name,mimeType,size,md5Checksum,videoMediaMetadata(durationMillis,width,height),thumbnailLink,parents)`).
+* **Playlist Mapping:** Any folder in the selected subtree containing at least 1 supported video becomes a `Playlist`. Auto-infer `subject` from parent folder name exactly like local sync; preserve any user-edited `examTag`, `subject`, `teacher`, `preferredSpeed`, or `isPinned` on re-sync.
+* **Identity & Update Rules (History Never Lost):**
+* Match existing videos strictly by `driveFileId` first.
+* **New video added on Drive:** Insert `Video`, apply natural alphanumeric `sortOrder` (`Intl.Collator`), and enqueue local thumbnail download.
+* **Video renamed or moved inside selected folder:** Update `title`, `fileName`, `playlistId`, `fileSizeBytes`, and `sortOrder` on the existing row—preserving `Video.id`, `VideoProgress`, `WatchHistory`, `BookmarkNote`, and `CustomPlaylistItem`.
+* **Video removed/trashed on Drive:** Set `isMissing = true` (NEVER hard-delete progress/notes). If it reappears later, restore `isMissing = false`.
+* **Duration Backfill:** Read `durationSec` from `videoMediaMetadata.durationMillis / 1000`. If Drive hasn't processed metadata yet (`durationSec === 0`), allow the player to backfill exact duration via `PATCH /api/videos/:id/duration` on `loadedmetadata`.
+
+
+* **Codec Classification:** Mark `isBrowserCompatible = true` for `.mp4`, `.m4v`, `.webm`, `.mov` (or `video/mp4`, `video/webm`); mark `false` for `.mkv`, `.avi`, `.ts`, `video/x-matroska`.
+* **Offline Thumbnail Caching:** Download each new video's `thumbnailLink` using `Authorization: Bearer <token>` (requesting `=s480` size where applicable) into `data/cache/thumbnails/<videoId>.jpg` via a bounded concurrency=3 queue. Skip re-downloading if the cached file already exists.
+* **Auto-Sync Scheduler:** Run a lightweight timer on server boot checking `GDRIVE` root folders whose `lastScannedAt` is older than `autoSyncIntervalMins` (when `> 0`). Silently skip when offline or when a sync is already running.
+
+
+3. **Isolation From Local Watchers:**
+* `watcherService.ts` (`chokidar`) MUST strictly query `RootFolder` where `sourceType = 'LOCAL'`.
+* `syncService.ts` local scans MUST strictly run on `sourceType = 'LOCAL'`; `POST /api/folders/rescan` dispatches `LOCAL` roots to `syncService` and `GDRIVE` roots to `gdriveSyncService`.
+
+
+
+### 11.5 Byte-Range Streaming, Live Transcode & PDF Proxy
+
+1. **HTTP 206 Proxy (`GET /api/stream/video/:id` when `sourceType === 'GDRIVE'`):**
+* Fetch fresh Bearer token via `gdriveAuthService`.
+* Parse client `Range` header. If open-ended (`bytes=start-`) and `fileSizeBytes > 0`, clamp `end = Math.min(start + 4 * 1024 * 1024 - 1, fileSizeBytes - 1)` (4 MB chunks for fast seeking without wasted egress).
+* Issue `fetch("https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media&supportsAllDrives=true", { headers: { Authorization, Range }, signal: abortController.signal })`.
+* Attach `req.on('close', () => abortController.abort())` to cancel upstream downloads immediately on scrub/close.
+* Retry once on HTTP `401` (forced token refresh) and up to 3 times with exponential backoff (`500ms`, `1500ms`, `3500ms`) on `429` / `500` / `503`.
+* Forward `206` (or `200`), `Content-Range`, `Content-Length`, `Accept-Ranges: bytes`, and `Content-Type` headers, and pipe `Readable.fromWeb(upstream.body)` safely to `res`.
+
+
+2. **MKV / Incompatible Cloud Video Fallback (`GET /api/stream/transcode/:id?start=`):**
+* Spawn `ffmpeg` with array args: `['-headers', `Authorization: Bearer ${token}\r\n`, '-ss', String(start), '-i', `https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media&supportsAllDrives=true`, ...]` piping fragmented MP4 (`-movflags frag_keyframe+empty_moov`) with `req.on('close', () => child.kill('SIGKILL'))`.
+
+
+3. **Cloud PDF / Document Proxy (`GET /api/stream/doc/:id`):**
+* Proxy Drive `?alt=media` with `Content-Disposition: inline`, proper `Content-Type`, and `AbortController` cleanup so Drive PDFs open natively inside the Side-by-Side PDF viewer.
+
+
+4. **Local Optimize Guard:**
+* `POST /api/videos/:id/optimize` returns HTTP `400` with message `"Local MP4 optimization is only available for local disk files"` when `sourceType === 'GDRIVE'`.
+
+
+5. **Path Safety Guard (`pathSafety.ts`):**
+* Run local filesystem containment validation ONLY when `sourceType === 'LOCAL'`.
+
+
+
+### 11.6 Phase 6 REST API Additions
+
+| Method & Endpoint | Purpose |
+| --- | --- |
+| `GET /api/gdrive/config` | Returns `{ configured: boolean, clientIdMasked: string, redirectUri: string }` (never exposes `clientSecret`). |
+| `PUT /api/gdrive/config` | Saves `clientId` and `clientSecret` to `GoogleOAuthConfig`. |
+| `GET /api/gdrive/auth-url` | Returns `{ url }` for initiating Google OAuth consent. |
+| `GET /api/gdrive/callback` | Handles Google OAuth callback, exchanges code, upserts `GoogleDriveAccount`, redirects to Settings UI (`?gdrive=connected`). |
+| `GET /api/gdrive/accounts` | Lists connected Drive accounts (email, displayName, isConnected, rootCount — NO tokens). |
+| `DELETE /api/gdrive/accounts/:id` | Disconnects account (optionally removes its roots; never touches Google Drive files). |
+| `GET /api/gdrive/accounts/:id/browse` | Lists folders inside Drive (`parentId`, `mode=mydrive |
+| `POST /api/gdrive/folders` | Registers a selected Drive folder (`accountId`, `driveFolderId`, `name`, `defaultExam`, `defaultSubject`, `autoSyncIntervalMins`) and starts background sync. |
+| `POST /api/gdrive/folders/:rootId/sync` | Triggers immediate diff sync for one specific Drive root folder. |
+| `POST /api/playlists/:id/sync` | Quick-syncs a single Drive playlist's parent root folder directly from the Watch Page or Playlist Card. |
+| `PATCH /api/videos/:id/duration` | Backfills `durationSec` when a freshly uploaded Drive video reports `0` initially. |
+
+### 11.7 Phase 6 Dark UI Additions
+
+1. **Settings Page — Google Drive Section:**
+* Collapsible OAuth setup card showing the exact Redirect URI (`http://localhost:3456/api/gdrive/callback` with Copy button), inputs for Client ID & Client Secret, and `"Connect Google Drive"` button.
+* Connected accounts list with status dot (`Connected` green / `Reconnect Required` amber) and `"Add Drive Folder"` button.
+* Unified Registered Folders table displaying a clear `Local` or `Google Drive` badge, auto-sync interval selector (`Manual`, `15m`, `30m`, `60m`), `"Sync Now"` button, and `"Remove"` button.
+
+
+2. **`DriveFolderBrowserModal`:**
+* Matches `ServerFolderBrowserModal`'s dark styling (`#13161C` / `#1B2029`).
+* Tabs: `My Drive` | `Shared with Me`, plus instant folder search input, clickable breadcrumb trail, `"Already Added"` badge on registered folders, optional `Exam` & `Subject` fields, and primary `"Select This Folder"` CTA.
+
+
+3. **Courses, Watch Page & Player Polish:**
+* Add a `Source` filter pill on Courses Page: `All` | `Local` | `Google Drive`.
+* Display a subtle `Cloud` icon badge (`lucide-react` `Cloud`) on Drive playlist cards and Watch Page header, plus a 1-click **"Sync Folder"** icon button on Drive playlists to pull newly added lectures immediately.
+* In `CustomVideoPlayer`: if streaming a Drive video fails due to network/offline (`503` / `502` / media error when offline), display a clean dark overlay (`"Offline — Connect to the internet to stream this Google Drive lecture"`) with a `"Retry"` button instead of an endless spinner.
