@@ -122,7 +122,14 @@ noteRouter.get('/notes', async (req, res) => {
   }
 
   const { videoId, playlistId, subject, examTag, tag, search, limit, offset } = parsed.data;
-  const filters: Prisma.BookmarkNoteWhereInput[] = [{ profileId: profile.id }];
+  const filters: Prisma.BookmarkNoteWhereInput[] = [
+    { profileId: profile.id },
+    {
+      video: {
+        is: { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
+      },
+    },
+  ];
   if (videoId) filters.push({ videoId });
   if (playlistId) filters.push({ video: { is: { playlistId } } });
   if (subject) filters.push({ video: { is: { playlist: { is: { subject } } } } });
@@ -160,8 +167,11 @@ noteRouter.post('/notes', async (req, res) => {
     return;
   }
 
-  const video = await prisma.video.findUnique({ where: { id: parsed.data.videoId } });
-  if (!video) {
+  const video = await prisma.video.findUnique({
+    where: { id: parsed.data.videoId },
+    include: { playlist: { select: { rootFolder: { select: { isRemoved: true } } } } },
+  });
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
 
@@ -216,7 +226,13 @@ noteRouter.patch('/notes/:id', async (req, res) => {
     throw new HttpError(404, 'Profile not found');
   }
   const existing = await prisma.bookmarkNote.findFirst({
-    where: { id: parsedId.data.id, profileId: profile.id },
+    where: {
+      id: parsedId.data.id,
+      profileId: profile.id,
+      video: {
+        is: { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
+      },
+    },
     select: { id: true },
   });
   if (!existing) {

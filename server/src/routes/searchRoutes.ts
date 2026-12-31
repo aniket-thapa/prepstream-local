@@ -37,12 +37,17 @@ searchRouter.get('/search', async (req, res) => {
   const [videos, playlists, notes, documents] = await Promise.all([
     prisma.video.findMany({
       where: {
-        OR: [
-          { title: { contains: query } },
-          { fileName: { contains: query } },
-          { playlist: { is: { title: { contains: query } } } },
-          { playlist: { is: { teacher: { contains: query } } } },
-          { playlist: { is: { subject: { contains: query } } } },
+        AND: [
+          {
+            OR: [
+              { title: { contains: query } },
+              { fileName: { contains: query } },
+              { playlist: { is: { title: { contains: query } } } },
+              { playlist: { is: { teacher: { contains: query } } } },
+              { playlist: { is: { subject: { contains: query } } } },
+            ],
+          },
+          { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
         ],
       },
       include: {
@@ -61,11 +66,16 @@ searchRouter.get('/search', async (req, res) => {
     }),
     prisma.playlist.findMany({
       where: {
-        OR: [
-          { title: { contains: query } },
-          { subject: { contains: query } },
-          { teacher: { contains: query } },
-          { examTag: { contains: query } },
+        AND: [
+          {
+            OR: [
+              { title: { contains: query } },
+              { subject: { contains: query } },
+              { teacher: { contains: query } },
+              { examTag: { contains: query } },
+            ],
+          },
+          { rootFolder: { isRemoved: false } },
         ],
       },
       include: {
@@ -79,11 +89,20 @@ searchRouter.get('/search', async (req, res) => {
     }),
     prisma.bookmarkNote.findMany({
       where: {
-        profileId: profile.id,
-        OR: [
-          { title: { contains: query } },
-          { content: { contains: query } },
-          { video: { is: { title: { contains: query } } } },
+        AND: [
+          {
+            profileId: profile.id,
+            OR: [
+              { title: { contains: query } },
+              { content: { contains: query } },
+              { video: { is: { title: { contains: query } } } },
+            ],
+          },
+          {
+            video: {
+              is: { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
+            },
+          },
         ],
       },
       include: {
@@ -106,11 +125,16 @@ searchRouter.get('/search', async (req, res) => {
     }),
     prisma.studyDocument.findMany({
       where: {
-        OR: [
-          { title: { contains: query } },
-          { fileName: { contains: query } },
-          { playlist: { is: { title: { contains: query } } } },
-          { playlist: { is: { subject: { contains: query } } } },
+        AND: [
+          {
+            OR: [
+              { title: { contains: query } },
+              { fileName: { contains: query } },
+              { playlist: { is: { title: { contains: query } } } },
+              { playlist: { is: { subject: { contains: query } } } },
+            ],
+          },
+          { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
         ],
       },
       include: {

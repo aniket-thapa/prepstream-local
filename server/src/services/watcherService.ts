@@ -71,7 +71,7 @@ function attachWatcher(folderId: string, absPath: string): WatchedRoot {
 async function performWatcherRefresh(): Promise<void> {
   // Local watchers must strictly ignore GDRIVE virtual gdrive:// roots.
   const onlineFolders = await prisma.rootFolder.findMany({
-    where: { isOnline: true, sourceType: 'LOCAL' },
+    where: { isOnline: true, sourceType: 'LOCAL', isRemoved: false },
     select: { id: true, absPath: true },
   });
 

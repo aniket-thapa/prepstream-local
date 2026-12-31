@@ -46,7 +46,10 @@ historyRouter.get('/history', async (req, res) => {
     throw new HttpError(404, 'Profile not found');
   }
 
-  const filters: Prisma.WatchHistoryWhereInput[] = [{ profileId: profile.id }];
+  const filters: Prisma.WatchHistoryWhereInput[] = [
+    { profileId: profile.id },
+    { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
+  ];
   if (subject) {
     filters.push({ playlist: { is: { subject } } });
   }

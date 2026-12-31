@@ -22,6 +22,9 @@ homeRouter.get('/home', async (req, res) => {
         profileId: profile.id,
         isCompleted: false,
         lastPositionSec: { gt: 1 },
+        video: {
+          is: { playlist: { is: { rootFolder: { is: { isRemoved: false } } } } },
+        },
       },
       orderBy: { updatedAt: 'desc' },
       take: 12,

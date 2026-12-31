@@ -260,6 +260,7 @@ profileRouter.get('/profiles/export', async (req, res) => {
 
   const [playlists, progressRows, notes, customPlaylists] = await Promise.all([
     prisma.playlist.findMany({
+      where: { rootFolder: { isRemoved: false } },
       orderBy: { title: 'asc' },
       select: {
         folderPath: true,
@@ -270,12 +271,18 @@ profileRouter.get('/profiles/export', async (req, res) => {
       },
     }),
     prisma.videoProgress.findMany({
-      where: { profileId: profile.id },
+      where: {
+        profileId: profile.id,
+        video: { playlist: { rootFolder: { isRemoved: false } } },
+      },
       orderBy: { updatedAt: 'asc' },
       include: { video: { select: { driveFileId: true, fileHash: true, fileName: true } } },
     }),
     prisma.bookmarkNote.findMany({
-      where: { profileId: profile.id },
+      where: {
+        profileId: profile.id,
+        video: { playlist: { rootFolder: { isRemoved: false } } },
+      },
       orderBy: { createdAt: 'asc' },
       include: { video: { select: { driveFileId: true, fileHash: true, fileName: true } } },
     }),
@@ -284,6 +291,7 @@ profileRouter.get('/profiles/export', async (req, res) => {
       orderBy: [{ isSystem: 'desc' }, { createdAt: 'asc' }],
       include: {
         items: {
+          where: { video: { playlist: { rootFolder: { isRemoved: false } } } },
           orderBy: { sortOrder: 'asc' },
           include: {
             video: { select: { driveFileId: true, fileHash: true, fileName: true } },
@@ -361,9 +369,11 @@ profileRouter.post('/profiles/import', async (req, res) => {
 
   const [allVideos, allPlaylists] = await Promise.all([
     prisma.video.findMany({
+      where: { playlist: { rootFolder: { isRemoved: false } } },
       select: { id: true, driveFileId: true, fileHash: true, fileName: true, durationSec: true },
     }),
     prisma.playlist.findMany({
+      where: { rootFolder: { isRemoved: false } },
       select: { id: true, folderPath: true, title: true },
     }),
   ]);

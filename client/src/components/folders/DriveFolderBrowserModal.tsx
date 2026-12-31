@@ -129,7 +129,10 @@ export function DriveFolderBrowserModal({
   const searchActive = deferredSearch.trim().length > 0;
   const currentAlreadyAdded =
     !atRoot &&
-    (foldersQuery.data ?? []).some((folder) => folder.driveFolderId === currentFolder.id);
+    (foldersQuery.data ?? []).some(
+      (folder) =>
+        folder.driveFolderId === currentFolder.id && folder.driveAccountId === accountId,
+    );
 
   const handleModeChange = (nextMode: 'mydrive' | 'shared') => {
     setMode(nextMode);

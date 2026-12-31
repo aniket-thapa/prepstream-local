@@ -586,7 +586,7 @@ export interface DriveSyncTriggerResponse {
 export interface DriveDisconnectResponse {
   success: boolean;
   id: string;
-  disconnected: number;
+  disconnected: boolean;
   rootsRemoved: number;
 }
 

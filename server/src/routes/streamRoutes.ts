@@ -30,6 +30,7 @@ const DEFAULT_CHUNK_SIZE = 2 * 1024 * 1024;
 const DRIVE_CHUNK_SIZE = 4 * 1024 * 1024;
 const DRIVE_API_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_RETRY_DELAYS_MS = [500, 1500, 3500];
+const DRIVE_HEADERS_TIMEOUT_MS = 15_000;
 
 const VIDEO_CONTENT_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -210,6 +211,11 @@ async function fetchDriveMedia(
 
     const controller = new AbortController();
     options.setController(controller);
+    let timedOut = false;
+    const headersTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, DRIVE_HEADERS_TIMEOUT_MS);
 
     let response: globalThis.Response;
     try {
@@ -224,10 +230,18 @@ async function fetchDriveMedia(
         signal: controller.signal,
       });
     } catch (error) {
-      if (options.isAborted() || isAbortError(error)) {
+      if (options.isAborted()) {
+        throw createAbortError();
+      }
+      if (timedOut) {
+        throw new HttpError(503, 'Google Drive request timed out');
+      }
+      if (isAbortError(error)) {
         throw createAbortError();
       }
       throw new HttpError(503, 'Unable to reach Google Drive');
+    } finally {
+      clearTimeout(headersTimer);
     }
 
     if (response.status === 401 && !authRetried) {
@@ -285,10 +299,14 @@ async function proxyDriveMedia(
 ): Promise<void> {
   let aborted = false;
   let activeController: AbortController | null = null;
+  let activeNodeStream: Readable | null = null;
 
   const onAbort = () => {
     aborted = true;
     activeController?.abort();
+    if (activeNodeStream && !activeNodeStream.destroyed) {
+      activeNodeStream.destroy();
+    }
   };
 
   req.once('close', onAbort);
@@ -330,6 +348,7 @@ async function proxyDriveMedia(
   }
 
   const nodeStream = Readable.fromWeb(upstream.body);
+  activeNodeStream = nodeStream;
 
   const cleanupStream = () => {
     if (!nodeStream.destroyed) {
@@ -448,11 +467,15 @@ async function streamDriveDocument(
 }
 
 async function resolveVideoOrThrow(id: string) {
-  const video = await prisma.video.findUnique({ where: { id } });
-  if (!video) {
+  const video = await prisma.video.findUnique({
+    where: { id },
+    include: { playlist: { select: { rootFolder: { select: { isRemoved: true } } } } },
+  });
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
-  return video;
+  const { playlist: _playlist, ...plainVideo } = video;
+  return plainVideo;
 }
 
 streamRouter.get('/stream/video/:id', async (req: Request, res: Response) => {
@@ -764,10 +787,14 @@ streamRouter.get('/stream/doc/:id', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'Invalid document id' });
     return;
   }
-  const doc = await prisma.studyDocument.findUnique({ where: { id: parsed.data.id } });
-  if (!doc) {
+  const docRow = await prisma.studyDocument.findUnique({
+    where: { id: parsed.data.id },
+    include: { playlist: { select: { rootFolder: { select: { isRemoved: true } } } } },
+  });
+  if (!docRow || docRow.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Document not found');
   }
+  const { playlist: _playlist, ...doc } = docRow;
 
   if (doc.sourceType === 'GDRIVE') {
     await streamDriveDocument(req, res, doc);

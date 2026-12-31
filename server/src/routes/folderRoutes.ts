@@ -37,6 +37,7 @@ const rescanSchema = z
 
 folderRouter.get('/folders', async (_req, res) => {
   const folders = await prisma.rootFolder.findMany({
+    where: { isRemoved: false },
     orderBy: { createdAt: 'asc' },
     include: {
       playlists: {
@@ -70,7 +71,7 @@ folderRouter.post('/folders/rescan', async (req, res) => {
   const folderId = parsed.data?.folderId;
   if (folderId) {
     const folder = await prisma.rootFolder.findUnique({ where: { id: folderId } });
-    if (!folder) {
+    if (!folder || folder.isRemoved) {
       throw new HttpError(404, 'Folder not found');
     }
     if (folder.sourceType === 'GDRIVE') {
@@ -131,8 +132,32 @@ folderRouter.post('/folders', async (req, res) => {
   }
 
   const existing = await prisma.rootFolder.findUnique({ where: { absPath } });
-  if (existing) {
+  if (existing && !existing.isRemoved) {
     throw new HttpError(409, 'Folder is already registered');
+  }
+
+  if (existing) {
+    const restored = await prisma.rootFolder.update({
+      where: { id: existing.id },
+      data: {
+        name: parsed.data.name ?? existing.name,
+        defaultExam: parsed.data.defaultExam ?? existing.defaultExam,
+        defaultSubject: parsed.data.defaultSubject ?? existing.defaultSubject,
+        isOnline: true,
+        isRemoved: false,
+      },
+      include: {
+        playlists: {
+          select: {
+            _count: { select: { videos: true } },
+          },
+        },
+      },
+    });
+    triggerSync(restored.id);
+    void refreshWatchers();
+    res.status(201).json(toRootFolderDto(restored));
+    return;
   }
 
   const fallbackName = path.basename(absPath) || absPath;
@@ -179,12 +204,21 @@ folderRouter.delete('/folders/:id', async (req, res) => {
   }
 
   const folder = await prisma.rootFolder.findUnique({ where: { id: parsed.data.id } });
-  if (!folder) {
+  if (!folder || folder.isRemoved) {
     throw new HttpError(404, 'Folder not found');
   }
 
-  // Unregistering only removes database records. Disk files are never touched.
-  await prisma.rootFolder.delete({ where: { id: folder.id } });
+  // Unregistering hides the folder and preserves progress, history, notes, and disk files.
+  await prisma.$transaction([
+    prisma.rootFolder.update({
+      where: { id: folder.id },
+      data: { isRemoved: true, isOnline: false },
+    }),
+    prisma.playlist.updateMany({
+      where: { rootFolderId: folder.id },
+      data: { isOnline: false },
+    }),
+  ]);
   void refreshWatchers();
 
   res.json({ success: true, id: folder.id });

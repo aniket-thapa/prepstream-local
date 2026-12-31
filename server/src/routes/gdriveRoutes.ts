@@ -228,9 +228,42 @@ gdriveRouter.post('/gdrive/folders', async (req, res) => {
   }
 
   const absPath = `gdrive://${account.id}/${parsed.data.driveFolderId}`;
-  const existing = await prisma.rootFolder.findUnique({ where: { absPath } });
-  if (existing) {
+  let existing = await prisma.rootFolder.findUnique({ where: { absPath } });
+  if (existing && !existing.isRemoved) {
     throw new HttpError(409, 'Drive folder is already registered');
+  }
+  if (!existing) {
+    existing = await prisma.rootFolder.findFirst({
+      where: {
+        sourceType: 'GDRIVE',
+        driveFolderId: parsed.data.driveFolderId,
+        isRemoved: true,
+        driveAccountId: null,
+      },
+    });
+  }
+
+  if (existing) {
+    const restored = await prisma.rootFolder.update({
+      where: { id: existing.id },
+      data: {
+        name: parsed.data.name ?? existing.name,
+        absPath,
+        defaultExam: parsed.data.defaultExam ?? existing.defaultExam,
+        defaultSubject: parsed.data.defaultSubject ?? existing.defaultSubject,
+        autoSyncIntervalMins:
+          parsed.data.autoSyncIntervalMins ?? existing.autoSyncIntervalMins,
+        isOnline: true,
+        isRemoved: false,
+        sourceType: 'GDRIVE',
+        driveAccountId: account.id,
+        driveFolderId: parsed.data.driveFolderId,
+      },
+      include: folderInclude,
+    });
+    void triggerDriveSync(restored.id);
+    res.status(201).json(toRootFolderDto(restored));
+    return;
   }
 
   const name = parsed.data.name ?? parsed.data.driveFolderId;
@@ -275,7 +308,7 @@ gdriveRouter.patch('/gdrive/folders/:rootId', async (req, res) => {
     return;
   }
   const root = await prisma.rootFolder.findUnique({ where: { id: parsedId.data.rootId } });
-  if (!root) {
+  if (!root || root.isRemoved) {
     throw new HttpError(404, 'Root folder not found');
   }
   if (root.sourceType !== 'GDRIVE') {
@@ -296,7 +329,7 @@ gdriveRouter.post('/gdrive/folders/:rootId/sync', async (req, res) => {
     return;
   }
   const root = await prisma.rootFolder.findUnique({ where: { id: parsed.data.rootId } });
-  if (!root) {
+  if (!root || root.isRemoved) {
     throw new HttpError(404, 'Root folder not found');
   }
   if (root.sourceType !== 'GDRIVE') {
@@ -319,9 +352,9 @@ gdriveRouter.post('/playlists/:id/sync', async (req, res) => {
   }
   const playlist = await prisma.playlist.findUnique({
     where: { id: parsed.data.id },
-    include: { rootFolder: { select: { id: true, sourceType: true } } },
+    include: { rootFolder: { select: { id: true, sourceType: true, isRemoved: true } } },
   });
-  if (!playlist) {
+  if (!playlist || playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Playlist not found');
   }
   if (playlist.sourceType !== 'GDRIVE' || playlist.rootFolder.sourceType !== 'GDRIVE') {

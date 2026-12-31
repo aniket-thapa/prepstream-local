@@ -40,7 +40,7 @@ const updatePlaylistSchema = z
   });
 
 const playlistListInclude = {
-  rootFolder: { select: { id: true, name: true, isOnline: true } },
+  rootFolder: { select: { id: true, name: true, isOnline: true, isRemoved: true } },
   videos: {
     select: {
       id: true,
@@ -145,7 +145,7 @@ export async function fetchSummaries(
   profileId: string | null,
 ) {
   const playlists = await prisma.playlist.findMany({
-    where,
+    where: { AND: [where, { rootFolder: { isRemoved: false } }] },
     include: playlistListInclude,
   });
 
@@ -251,7 +251,7 @@ playlistRouter.get('/playlists/:id', async (req, res) => {
     where: { id: parsedId.data.id },
     include: playlistListInclude,
   });
-  if (!playlist) {
+  if (!playlist || playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Playlist not found');
   }
 
@@ -373,8 +373,11 @@ playlistRouter.patch('/playlists/:id', async (req, res) => {
     return;
   }
 
-  const existing = await prisma.playlist.findUnique({ where: { id: parsedId.data.id } });
-  if (!existing) {
+  const existing = await prisma.playlist.findUnique({
+    where: { id: parsedId.data.id },
+    select: { id: true, rootFolder: { select: { isRemoved: true } } },
+  });
+  if (!existing || existing.rootFolder.isRemoved) {
     throw new HttpError(404, 'Playlist not found');
   }
 

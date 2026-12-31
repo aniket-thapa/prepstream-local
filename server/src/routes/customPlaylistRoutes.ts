@@ -52,6 +52,7 @@ const playlistInclude = {
               examTag: true,
               subject: true,
               teacher: true,
+              rootFolder: { select: { isRemoved: true } },
             },
           },
         },
@@ -97,7 +98,10 @@ function buildCustomPlaylistDto(
 ) {
   let totalDurationSec = 0;
   let completedCount = 0;
-  const items = playlist.items.map((item) => {
+  const visibleItems = playlist.items.filter(
+    (item) => !item.video.playlist.rootFolder.isRemoved,
+  );
+  const items = visibleItems.map((item) => {
     const video = item.video;
     const progress = progressByVideoId.get(video.id);
     totalDurationSec += Math.max(0, video.durationSec);
@@ -295,9 +299,12 @@ customPlaylistRouter.post('/custom-playlists/:id/items', async (req, res) => {
   }
   const video = await prisma.video.findUnique({
     where: { id: parsed.data.videoId },
-    select: { id: true },
+    select: {
+      id: true,
+      playlist: { select: { rootFolder: { select: { isRemoved: true } } } },
+    },
   });
-  if (!video) {
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
 
@@ -359,16 +366,29 @@ customPlaylistRouter.patch('/custom-playlists/:id/reorder', async (req, res) => 
   }
   const playlist = await prisma.customPlaylist.findFirst({
     where: { id: parsedId.data.id, profileId: profile.id },
-    include: { items: { select: { id: true, videoId: true } } },
+    include: {
+      items: {
+        select: {
+          id: true,
+          videoId: true,
+          video: {
+            select: { playlist: { select: { rootFolder: { select: { isRemoved: true } } } } },
+          },
+        },
+      },
+    },
   });
   if (!playlist) {
     throw new HttpError(404, 'Custom playlist not found');
   }
-  const existingVideoIds = new Set(playlist.items.map((item) => item.videoId));
+  const visibleItems = playlist.items.filter(
+    (item) => !item.video.playlist.rootFolder.isRemoved,
+  );
+  const existingVideoIds = new Set(visibleItems.map((item) => item.videoId));
   const incoming = parsed.data.videoIds;
   const uniqueIncoming = new Set(incoming);
   if (
-    incoming.length !== playlist.items.length ||
+    incoming.length !== visibleItems.length ||
     uniqueIncoming.size !== incoming.length ||
     incoming.some((videoId) => !existingVideoIds.has(videoId))
   ) {

@@ -16,6 +16,7 @@ const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
 const STATE_TTL_MS = 10 * 60 * 1000;
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+const AUTH_REQUEST_TIMEOUT_MS = 10_000;
 
 export interface OAuthCredentials {
   configured: boolean;
@@ -242,6 +243,7 @@ async function exchangeCodeForToken(
         redirect_uri: credentials.redirectUri,
         grant_type: 'authorization_code',
       }).toString(),
+      signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new HttpError(503, 'Unable to reach Google OAuth servers');
@@ -262,6 +264,7 @@ async function fetchGoogleUserInfo(accessToken: string): Promise<GoogleUserInfoR
   try {
     response = await fetch(GOOGLE_USERINFO_URL, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new HttpError(503, 'Unable to reach Google user info service');
@@ -382,6 +385,7 @@ async function performTokenRefresh(accountId: string): Promise<string> {
         refresh_token: account.refreshToken,
         grant_type: 'refresh_token',
       }).toString(),
+      signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new HttpError(503, 'Unable to reach Google OAuth servers');
@@ -459,7 +463,9 @@ export async function getAccessToken(
 export async function listDriveAccounts(): Promise<PublicDriveAccount[]> {
   const accounts = await prisma.googleDriveAccount.findMany({
     orderBy: { createdAt: 'asc' },
-    include: { _count: { select: { rootFolders: true } } },
+    include: {
+      _count: { select: { rootFolders: { where: { isRemoved: false } } } },
+    },
   });
   return accounts.map((account) => toPublicAccount(account, account._count.rootFolders));
 }
@@ -485,8 +491,20 @@ export async function disconnectDriveAccount(
     where: { driveAccountId: account.id },
     select: { id: true },
   });
+  const rootIds = roots.map((root) => root.id);
   await prisma.$transaction([
-    prisma.rootFolder.deleteMany({ where: { driveAccountId: account.id } }),
+    ...(rootIds.length > 0
+      ? [
+          prisma.playlist.updateMany({
+            where: { rootFolderId: { in: rootIds } },
+            data: { isOnline: false },
+          }),
+        ]
+      : []),
+    prisma.rootFolder.updateMany({
+      where: { driveAccountId: account.id },
+      data: { isRemoved: true, isOnline: false, driveAccountId: null },
+    }),
     prisma.googleDriveAccount.delete({ where: { id: account.id } }),
   ]);
   refreshPromises.delete(account.id);

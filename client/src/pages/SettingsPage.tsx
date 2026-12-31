@@ -683,8 +683,8 @@ export function SettingsPage() {
               <br />
               <span className="mt-2 block">
                 {folderToDelete.sourceType === 'GDRIVE'
-                  ? 'This only removes the folder from PrepStream. Files in Google Drive are never modified or deleted.'
-                  : 'This only removes the folder from PrepStream. Files on disk are never deleted.'}
+                  ? 'This removes the folder from your library. Files in Google Drive are never modified or deleted, and progress, history, and notes are kept.'
+                  : 'This removes the folder from your library. Files on disk are never deleted, and progress, history, and notes are kept.'}
               </span>
             </>
           ) : null

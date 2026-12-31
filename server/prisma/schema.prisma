@@ -54,14 +54,16 @@ model RootFolder {
   createdAt            DateTime   @default(now())
   sourceType           String     @default("LOCAL")
   driveAccountId       String?
-  driveAccount         GoogleDriveAccount? @relation(fields: [driveAccountId], references: [id], onDelete: Cascade)
+  driveAccount         GoogleDriveAccount? @relation(fields: [driveAccountId], references: [id], onDelete: SetNull)
   driveFolderId        String?
   autoSyncIntervalMins Int        @default(30)
+  isRemoved            Boolean    @default(false)
 
   playlists            Playlist[]
 
   @@index([sourceType])
   @@index([driveAccountId])
+  @@index([isRemoved])
 }
 
 model Playlist {

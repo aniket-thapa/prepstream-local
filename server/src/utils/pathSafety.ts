@@ -40,7 +40,7 @@ async function safeRealpath(filePath: string): Promise<string | null> {
 export async function findContainingRoot(targetPath: string) {
   // Local filesystem containment applies only to LOCAL roots; GDRIVE uses gdrive:// URIs.
   const roots = await prisma.rootFolder.findMany({
-    where: { sourceType: 'LOCAL' },
+    where: { sourceType: 'LOCAL', isRemoved: false },
     select: { id: true, name: true, absPath: true, isOnline: true },
   });
   const resolvedTarget = path.resolve(targetPath);

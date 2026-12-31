@@ -105,8 +105,11 @@ progressRouter.patch('/progress/:videoId/complete', async (req, res) => {
 
   const video = await prisma.video.findUnique({
     where: { id: parsedId.data.videoId },
+    include: {
+      playlist: { select: { rootFolder: { select: { isRemoved: true } } } },
+    },
   });
-  if (!video) {
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
 

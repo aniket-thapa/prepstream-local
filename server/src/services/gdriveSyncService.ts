@@ -1,4 +1,3 @@
-import { lookup } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GoogleDriveAccount, Playlist, RootFolder } from '@prisma/client';
@@ -15,6 +14,10 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const RETRY_DELAYS_MS = [500, 1500, 3500];
 const THUMBNAIL_CONCURRENCY = 3;
 const AUTO_SYNC_TICK_MS = 60_000;
+const DRIVE_JSON_TIMEOUT_MS = 10_000;
+const DRIVE_THUMBNAIL_TIMEOUT_MS = 15_000;
+const CONNECTIVITY_PROBE_TIMEOUT_MS = 4_000;
+const AUTO_SYNC_OFFLINE_BACKOFF_MS = 5 * 60_000;
 
 interface DriveListResponse {
   nextPageToken?: string;
@@ -96,11 +99,20 @@ let activeRun: Promise<void> | null = null;
 
 let autoSyncTimer: NodeJS.Timeout | null = null;
 let autoTickRunning = false;
+let autoSyncBackoffUntil = 0;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+async function discardResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Body already closed or canceled.
+  }
 }
 
 function escapeDriveQuery(value: string): string {
@@ -147,6 +159,7 @@ async function fetchDriveJson<T>(accountId: string, url: string): Promise<T> {
     try {
       response = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(DRIVE_JSON_TIMEOUT_MS),
       });
     } catch {
       if (retryAttempt < RETRY_DELAYS_MS.length) {
@@ -160,6 +173,7 @@ async function fetchDriveJson<T>(accountId: string, url: string): Promise<T> {
     if (response.status === 401 && !authRetried) {
       authRetried = true;
       forceRefresh = true;
+      await discardResponseBody(response);
       continue;
     }
 
@@ -167,15 +181,18 @@ async function fetchDriveJson<T>(accountId: string, url: string): Promise<T> {
       (response.status === 429 || response.status === 500 || response.status === 503) &&
       retryAttempt < RETRY_DELAYS_MS.length
     ) {
+      await discardResponseBody(response);
       await delay(RETRY_DELAYS_MS[retryAttempt] ?? 3500);
       retryAttempt += 1;
       continue;
     }
 
     if (!response.ok) {
+      const status = response.status;
+      await discardResponseBody(response);
       throw new HttpError(
-        response.status === 404 ? 404 : 502,
-        `Google Drive request failed with status ${response.status}`,
+        status === 404 ? 404 : 502,
+        `Google Drive request failed with status ${status}`,
       );
     }
 
@@ -249,7 +266,12 @@ export async function browseDriveFolders(
   const registered =
     ids.length > 0
       ? await prisma.rootFolder.findMany({
-          where: { sourceType: 'GDRIVE', driveFolderId: { in: ids } },
+          where: {
+            sourceType: 'GDRIVE',
+            driveAccountId: accountId,
+            driveFolderId: { in: ids },
+            isRemoved: false,
+          },
           select: { driveFolderId: true },
         })
       : [];
@@ -426,22 +448,41 @@ async function downloadDriveThumbnail(job: DriveThumbnailJob): Promise<void> {
   let token = await getAccessToken(job.accountId);
   let response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(DRIVE_THUMBNAIL_TIMEOUT_MS),
   });
   if (response.status === 401) {
+    await discardResponseBody(response);
     token = await getAccessToken(job.accountId, { forceRefresh: true });
     response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(DRIVE_THUMBNAIL_TIMEOUT_MS),
     });
   }
   if (!response.ok) {
-    throw new Error(`status ${response.status}`);
+    const status = response.status;
+    await discardResponseBody(response);
+    throw new Error(`status ${status}`);
+  }
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+  if (contentType && !contentType.startsWith('image/')) {
+    await discardResponseBody(response);
+    throw new Error(`unexpected content type ${contentType}`);
   }
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.byteLength === 0) {
     throw new Error('empty thumbnail response');
   }
   await fs.promises.mkdir(THUMB_DIR, { recursive: true });
-  await fs.promises.writeFile(destination, buffer);
+  const tempPath = `${destination}.tmp-${process.pid}-${Date.now()}-${Math.random()
+    .toString(16)
+    .slice(2)}`;
+  try {
+    await fs.promises.writeFile(tempPath, buffer);
+    await fs.promises.rename(tempPath, destination);
+  } catch (error) {
+    await fs.promises.rm(tempPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 function pumpDriveThumbnailQueue(): void {
@@ -940,7 +981,7 @@ async function syncDriveRootSafe(rootId: string): Promise<void> {
     where: { id: rootId },
     include: { driveAccount: true },
   });
-  if (!root || root.sourceType !== 'GDRIVE') {
+  if (!root || root.sourceType !== 'GDRIVE' || root.isRemoved) {
     return;
   }
 
@@ -966,13 +1007,13 @@ async function drainDriveQueue(): Promise<void> {
     let roots: Array<{ id: string }>;
     if (runAll) {
       roots = await prisma.rootFolder.findMany({
-        where: { sourceType: 'GDRIVE' },
+        where: { sourceType: 'GDRIVE', isRemoved: false },
         orderBy: { createdAt: 'asc' },
         select: { id: true },
       });
     } else if (ids.length > 0) {
       roots = await prisma.rootFolder.findMany({
-        where: { id: { in: ids }, sourceType: 'GDRIVE' },
+        where: { id: { in: ids }, sourceType: 'GDRIVE', isRemoved: false },
         orderBy: { createdAt: 'asc' },
         select: { id: true },
       });
@@ -1014,31 +1055,15 @@ export function isDriveSyncRunning(): boolean {
 }
 
 async function hasNetworkConnectivity(): Promise<boolean> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(false);
-      }
-    }, 3000);
-
-    lookup('www.googleapis.com')
-      .then(() => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(true);
-        }
-      })
-      .catch(() => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(false);
-        }
-      });
-  });
+  try {
+    const response = await fetch(`${DRIVE_API_BASE}/files?pageSize=1&fields=files(id)`, {
+      signal: AbortSignal.timeout(CONNECTIVITY_PROBE_TIMEOUT_MS),
+    });
+    await discardResponseBody(response);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function runAutoSyncTick(): Promise<void> {
@@ -1048,7 +1073,11 @@ async function runAutoSyncTick(): Promise<void> {
   autoTickRunning = true;
   try {
     const roots = await prisma.rootFolder.findMany({
-      where: { sourceType: 'GDRIVE', autoSyncIntervalMins: { gt: 0 } },
+      where: {
+        sourceType: 'GDRIVE',
+        autoSyncIntervalMins: { gt: 0 },
+        isRemoved: false,
+      },
       include: { driveAccount: { select: { isConnected: true } } },
     });
 
@@ -1066,9 +1095,14 @@ async function runAutoSyncTick(): Promise<void> {
     if (dueRoots.length === 0) {
       return;
     }
-    if (!(await hasNetworkConnectivity())) {
+    if (Date.now() < autoSyncBackoffUntil) {
       return;
     }
+    if (!(await hasNetworkConnectivity())) {
+      autoSyncBackoffUntil = Date.now() + AUTO_SYNC_OFFLINE_BACKOFF_MS;
+      return;
+    }
+    autoSyncBackoffUntil = 0;
 
     for (const root of dueRoots) {
       void triggerDriveSync(root.id);

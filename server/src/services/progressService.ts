@@ -16,9 +16,17 @@ const MAX_WATCHED_DELTA_PER_REQUEST = 10;
 export async function saveVideoProgress(input: SaveProgressInput) {
   const video = await prisma.video.findUnique({
     where: { id: input.videoId },
-    include: { playlist: { select: { id: true, subject: true } } },
+    include: {
+      playlist: {
+        select: {
+          id: true,
+          subject: true,
+          rootFolder: { select: { isRemoved: true } },
+        },
+      },
+    },
   });
-  if (!video) {
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
 

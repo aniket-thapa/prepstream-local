@@ -36,7 +36,7 @@ videoRouter.get('/videos/:id', async (req, res) => {
       },
     },
   });
-  if (!video) {
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
 
@@ -184,8 +184,11 @@ videoRouter.post('/videos/:id/optimize', async (req, res) => {
     return;
   }
 
-  const video = await prisma.video.findUnique({ where: { id: parsed.data.id } });
-  if (!video) {
+  const video = await prisma.video.findUnique({
+    where: { id: parsed.data.id },
+    include: { playlist: { select: { rootFolder: { select: { isRemoved: true } } } } },
+  });
+  if (!video || video.playlist.rootFolder.isRemoved) {
     throw new HttpError(404, 'Video not found');
   }
 

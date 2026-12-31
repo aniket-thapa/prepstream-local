@@ -270,6 +270,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
     const [dragTime, setDragTime] = useState<number | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [driveOffline, setDriveOffline] = useState(false);
+    const [driveAuthError, setDriveAuthError] = useState(false);
     const durationBackfillRequestedRef = useRef(false);
 
     const streamOffsetRef = useRef(0);
@@ -735,6 +736,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       unmountedRef.current = false;
       setLoadError(null);
       setDriveOffline(false);
+      setDriveAuthError(false);
       durationBackfillRequestedRef.current = false;
       setIsEnded(false);
       setEndedOverlay(null);
@@ -791,6 +793,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       const current = Math.max(0, lastKnownTimeRef.current);
       setLoadError(null);
       setDriveOffline(false);
+      setDriveAuthError(false);
       hasLoadedRef.current = false;
       initialLoadHandledRef.current = true;
       shouldPlayAfterLoadRef.current = true;
@@ -1344,33 +1347,46 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
       if (video.sourceType === 'GDRIVE') {
         const checkOffline = async () => {
           let offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          let authRequired = false;
           if (!offline) {
+            const controller = new AbortController();
+            const timeoutId = window.setTimeout(() => controller.abort(), 8000);
             try {
               const response = await fetch(
                 `/api/stream/video/${encodeURIComponent(video.id)}`,
-                { headers: { Range: 'bytes=0-0' } },
+                { headers: { Range: 'bytes=0-0' }, signal: controller.signal },
               );
-              if (
+              if (response.status === 401) {
+                authRequired = true;
+              } else if (
                 response.status === 502 ||
                 response.status === 503 ||
-                response.status === 401 ||
                 response.status === 504
               ) {
                 offline = true;
-              } else {
-                void response.body?.cancel().catch(() => undefined);
               }
+              void response.body?.cancel().catch(() => undefined);
             } catch {
               offline = true;
+            } finally {
+              window.clearTimeout(timeoutId);
             }
           }
           if (unmountedRef.current) return;
-          if (offline) {
+          if (authRequired) {
             setIsPlaying(false);
             isPlayingRef.current = false;
             setLoadError(null);
+            setDriveOffline(false);
+            setDriveAuthError(true);
+          } else if (offline) {
+            setIsPlaying(false);
+            isPlayingRef.current = false;
+            setLoadError(null);
+            setDriveAuthError(false);
             setDriveOffline(true);
           } else {
+            setDriveAuthError(false);
             setLoadError(
               code === 4
                 ? 'This video format could not be played in the browser.'
@@ -1685,6 +1701,33 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           </div>
         )}
 
+        {driveAuthError && (
+          <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/92 p-6 text-center">
+            <AlertTriangle className="h-8 w-8 text-status-warning" aria-hidden="true" />
+            <p className="max-w-md text-sm font-medium text-text-primary">
+              Google Drive authentication failed — Reconnect your Google Drive account
+            </p>
+            <p className="max-w-sm text-xs text-text-secondary">
+              Open Settings to reconnect Google Drive, then retry this lecture.
+            </p>
+            <div className="flex items-center gap-2">
+              <a
+                href="/settings"
+                className="rounded-lg bg-accent-primary px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+              >
+                Open Settings
+              </a>
+              <button
+                type="button"
+                onClick={handleRetryStream}
+                className="rounded-lg border border-border-subtle bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+
         {driveOffline && (
           <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/92 p-6 text-center">
             <WifiOff className="h-8 w-8 text-status-warning" aria-hidden="true" />
@@ -1701,7 +1744,7 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
           </div>
         )}
 
-        {loadError && !driveOffline && (
+        {loadError && !driveOffline && !driveAuthError && (
           <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black/92 p-6 text-center">
             <AlertTriangle className="h-8 w-8 text-status-warning" aria-hidden="true" />
             <p className="text-sm font-medium text-text-primary">Unable to play this lecture</p>
