@@ -28,7 +28,8 @@ interface PaletteItem {
   icon: LucideIcon;
   title: string;
   subtitle: string;
-  to: string;
+  to?: string;
+  href?: string;
 }
 
 export function CommandPalette() {
@@ -105,7 +106,7 @@ export function CommandPalette() {
         icon: FileText,
         title: doc.title,
         subtitle: `${doc.playlistTitle} · ${doc.fileType.toUpperCase()}`,
-        to: '/courses',
+        href: `/api/stream/doc/${encodeURIComponent(doc.id)}`,
       });
     }
     return list;
@@ -124,7 +125,13 @@ export function CommandPalette() {
   const handleSelect = (item: PaletteItem | undefined) => {
     if (!item) return;
     close();
-    navigate(item.to);
+    if (item.href) {
+      window.open(item.href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (item.to) {
+      navigate(item.to);
+    }
   };
 
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {

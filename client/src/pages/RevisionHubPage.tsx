@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useDeleteNote, useNotes, useUpdateNote } from '../api/hooks';
+import { useDeleteNote, useInfiniteNotes, usePlaylists, useUpdateNote } from '../api/hooks';
 import type { NoteWithContext } from '../api/types';
 import { formatTime } from '../utils/format';
 import { NOTE_TAG_OPTIONS, noteTagMeta, type NoteTagValue } from '../utils/noteTags';
@@ -28,8 +28,14 @@ export function RevisionHubPage() {
   const [examTag, setExamTag] = useState('');
   const [subject, setSubject] = useState('');
   const [tag, setTag] = useState('');
-  const notesQuery = useNotes({ search: search.trim() || undefined, limit: 200 });
-  const allNotesQuery = useNotes({ limit: 200 });
+  const notesQuery = useInfiniteNotes({
+    search: search.trim() || undefined,
+    examTag: examTag || undefined,
+    subject: subject || undefined,
+    tag: tag || undefined,
+    limit: 50,
+  });
+  const playlistsQuery = usePlaylists();
   const updateNote = useUpdateNote();
   const deleteNote = useDeleteNote();
 
@@ -38,25 +44,16 @@ export function RevisionHubPage() {
   const [editContent, setEditContent] = useState('');
   const [editTag, setEditTag] = useState<NoteTagValue>('REVISION');
 
-  const allNotes = allNotesQuery.data ?? [];
+  const allPlaylists = playlistsQuery.data ?? [];
+  const notes = useMemo(() => notesQuery.data?.pages.flat() ?? [], [notesQuery.data]);
   const examOptions = useMemo(
-    () => uniqueSorted(allNotes.map((note) => note.examTag)),
-    [allNotes],
+    () => uniqueSorted(allPlaylists.map((playlist) => playlist.examTag)),
+    [allPlaylists],
   );
   const subjectOptions = useMemo(
-    () => uniqueSorted(allNotes.map((note) => note.subject)),
-    [allNotes],
+    () => uniqueSorted(allPlaylists.map((playlist) => playlist.subject)),
+    [allPlaylists],
   );
-
-  const filtered = useMemo(() => {
-    const rows = notesQuery.data ?? [];
-    return rows.filter((note) => {
-      if (examTag && note.examTag !== examTag) return false;
-      if (subject && note.subject !== subject) return false;
-      if (tag && note.tag !== tag) return false;
-      return true;
-    });
-  }, [notesQuery.data, examTag, subject, tag]);
 
   const hasFilters = Boolean(search.trim() || examTag || subject || tag);
 
@@ -99,7 +96,7 @@ export function RevisionHubPage() {
           </p>
         </div>
         <span className="font-mono text-xs tabular-nums text-text-muted">
-          {filtered.length} {filtered.length === 1 ? 'note' : 'notes'}
+          {notes.length} {notes.length === 1 ? 'note' : 'notes'}
         </span>
       </header>
 
@@ -210,7 +207,7 @@ export function RevisionHubPage() {
         </div>
       )}
 
-      {!notesQuery.isLoading && !notesQuery.isError && filtered.length === 0 && (
+      {!notesQuery.isLoading && !notesQuery.isError && notes.length === 0 && (
         <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-bg-surface px-6 py-14 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-bg-elevated text-tag-formula">
             <StickyNote className="h-6 w-6" aria-hidden="true" />
@@ -242,9 +239,9 @@ export function RevisionHubPage() {
         </div>
       )}
 
-      {filtered.length > 0 && (
+      {notes.length > 0 && (
         <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
-          {filtered.map((note) => {
+          {notes.map((note) => {
             const style = noteTagMeta(note.tag);
             const isEditing = editingId === note.id;
             return (
@@ -377,6 +374,19 @@ export function RevisionHubPage() {
               </article>
             );
           })}
+        </div>
+      )}
+
+      {notesQuery.hasNextPage && (
+        <div className="mt-5 flex justify-center">
+          <button
+            type="button"
+            onClick={() => void notesQuery.fetchNextPage()}
+            disabled={notesQuery.isFetchingNextPage}
+            className="rounded-lg border border-border-subtle bg-bg-elevated px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:opacity-60"
+          >
+            {notesQuery.isFetchingNextPage ? 'Loading...' : 'Load More Notes'}
+          </button>
         </div>
       )}
     </div>

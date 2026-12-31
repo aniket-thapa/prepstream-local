@@ -71,8 +71,7 @@ folderRouter.post('/folders/rescan', async (req, res) => {
     }
   }
 
-  triggerSync(folderId);
-  void refreshWatchers();
+  void triggerSync(folderId).then(() => refreshWatchers());
   res.json({
     started: true,
     folderId: folderId ?? null,

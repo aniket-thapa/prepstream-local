@@ -228,6 +228,21 @@ export function useNotes(filters: NotesFilters = {}) {
   });
 }
 
+export function useInfiniteNotes(filters: NotesFilters = {}) {
+  const { offset: _ignoredOffset, ...baseFilters } = filters;
+  const pageSize = baseFilters.limit ?? 50;
+  return useInfiniteQuery({
+    queryKey: ['notes', 'infinite', buildNotesQuery(baseFilters)],
+    queryFn: ({ pageParam }) =>
+      api.get<NoteWithContext[]>(
+        `/api/notes${buildNotesQuery({ ...baseFilters, limit: pageSize, offset: pageParam })}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) =>
+      lastPage.length >= pageSize ? lastPageParam + lastPage.length : undefined,
+  });
+}
+
 export function useUpdateNote() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { prisma } from '../db/prisma.js';
 import { HttpError } from './httpError.js';
@@ -28,21 +29,48 @@ export function resolveWithinRoot(rootAbs: string, relativePath: string): string
   return candidate;
 }
 
+async function safeRealpath(filePath: string): Promise<string | null> {
+  try {
+    return await fs.promises.realpath(filePath);
+  } catch {
+    return null;
+  }
+}
+
 export async function findContainingRoot(targetPath: string) {
   const roots = await prisma.rootFolder.findMany({
     select: { id: true, name: true, absPath: true, isOnline: true },
   });
-  return roots.find((root) => isPathInside(root.absPath, targetPath)) ?? null;
+  const resolvedTarget = path.resolve(targetPath);
+  const realTarget = await safeRealpath(resolvedTarget);
+
+  for (const root of roots) {
+    if (!isPathInside(root.absPath, resolvedTarget)) {
+      continue;
+    }
+    if (realTarget) {
+      const realRoot = await safeRealpath(root.absPath);
+      if (realRoot && !isPathInside(realRoot, realTarget)) {
+        continue;
+      }
+    }
+    return root;
+  }
+  return null;
 }
 
 /**
  * Verifies that a file path from SQLite still lives inside a registered root folder.
- * Throws 403 when the path escapes every registered root.
+ * Throws 403 when the path escapes every registered root, symlinks outside its root,
+ * or points into a root whose drive is offline.
  */
 export async function assertPathWithinRegisteredRoots(targetPath: string) {
   const root = await findContainingRoot(targetPath);
   if (!root) {
     throw new HttpError(403, 'File path is outside registered lecture folders');
+  }
+  if (!root.isOnline) {
+    throw new HttpError(403, 'Lecture folder is offline');
   }
   return root;
 }

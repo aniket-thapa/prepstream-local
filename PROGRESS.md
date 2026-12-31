@@ -2,8 +2,8 @@
 
 ## Current Status
 - **Active Phase:** Phase 5 Complete — all PRD phases implemented
-- **Last Completed Task:** Phase 5 local profile switcher + isolation, LAN IP detection + offline QR modal, JSON Export/Import matched by `fileHash`/`fileName`, single-port production startup with browser auto-open + graceful `EADDRINUSE`, and one-click launchers/desktop shortcut/Docker files
-- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; live API smoke (59 checks), Playwright E2E (0 console errors, 0 external requests), LAN 206 streaming, EADDRINUSE probes, launcher/desktop-shortcut tests, and Docker build + runtime smoke all passed
+- **Last Completed Task:** PRD audit fixes — watcher reattach after reconnect rescan, active-root + realpath streaming guard, server-side Revision Hub filters with note pagination, and Command Palette PDF results opening `/api/stream/doc/:id`
+- **Build Health:** `npm run typecheck` clean (server + client); `npm run build` clean; audit-fix live API smoke (22 checks), Playwright UI smoke (pagination + PDF palette link, 0 console errors, local-only requests), and offline/dark scans all passed
 - **Blocking Issues:** None
 
 ## Phase Checklist
@@ -203,3 +203,21 @@
   - Cleanup: stopped all test servers; removed fixture `/tmp/opencode/prepstream-p5-test`, temp scripts/logs/fake bin, test thumbnails/optimized cache; verified DB baseline (1 Default profile with `avatarColor #3B82F6` + `dailyGoalMins 180`, 1 AppState default, 1 system Watch Later with 0 items, 0 folders/playlists/videos/docs/notes/progress/history/sessions); PRAGMAs `wal`/`5000`/`foreign_keys=1`; port 3456 free.
 - **Known Notes:** `docker-compose.yml` mounts `${LECTURES_DIR:-./lectures}:/lectures:ro`; set `LECTURES_DIR` or create `./lectures` before `docker compose up -d`. `npm start` / `node server/dist/index.js` auto-opens the browser unless `NO_BROWSER=1`; `npm run dev` skips auto-open. QR data URL is embedded in `/api/health` and cached in memory per LAN URL. `launch.sh`/`launch.command` leave the background server running and write `data/prepstream.pid` + `data/launch.log`.
 - **Next Action:** All PRD phases complete. Launch with `./launch.sh` (Linux), `launch.command` (macOS), `launch.bat` (Windows), `npm start`, or `docker compose up -d`.
+
+### Session 6 — PRD Audit Fixes
+- **Date:** 2026-12-31
+- **Goal:** Apply all fixes from the read-only `prd-auditor` review against `PRD.md` (watch/reconnect race, active-root streaming guard, symlink realpath containment, Revision Hub pagination/server filters, Command Palette PDF result target).
+- **Files Modified:**
+  - `server/src/routes/folderRoutes.ts` — manual rescan now chains `refreshWatchers()` after `triggerSync(folderId)` resolves so reconnected roots attach watchers.
+  - `server/src/utils/pathSafety.ts` — `findContainingRoot` verifies `fs.promises.realpath` containment for existing targets and ignores symlink escapes; `assertPathWithinRegisteredRoots` rejects offline roots with 403 `Lecture folder is offline`.
+  - `client/src/api/hooks.ts` — added `useInfiniteNotes` paginated hook (`offset`/`limit`) while keeping `useNotes`.
+  - `client/src/pages/RevisionHubPage.tsx` — server-side `examTag`/`subject`/`tag`/`search` filters, 50-note pages with "Load More Notes", filter options derived from all playlists.
+  - `client/src/components/layout/CommandPalette.tsx` — PDF results open `/api/stream/doc/:id` in a new tab (`noopener,noreferrer`); keyboard Enter works.
+- **Verification:**
+  - `npm run typecheck` — server + client 0 errors; `npm run build` — Vite client -> `server/public`, `tsc` server -> `server/dist`, passed.
+  - Live API smoke (built server, fixture nested `SSC CGL/Quant/Test Playlist` with MP4, PDF, and symlink escape; 22 checks, 22 pass): baseline `Range: bytes=0-99` -> 206/100 bytes; symlink `filePath` -> 403; restored path -> 206; 51 notes created and `limit=50&offset=0/50`, `tag`, `examTag`+`subject`, `search` server filters all returned expected counts; `/api/search` document + `/api/stream/doc/:id` inline PDF 200; offline root rescan -> `isOnline=false` and stream 403 `Lecture folder is offline`; reconnect rescan -> `isOnline=true` and watcher auto-indexed new `Lec 2.mp4` within debounce window.
+  - Playwright UI smoke (built SPA): `/notes` initially rendered 50 notes + "Load More Notes", after click 51 notes and button gone; `PYQ` tag filter returned 50 server-side; `Ctrl+K` search `Notes` showed PDF Materials result; clicking it called `window.open('/api/stream/doc/...', '_blank', 'noopener,noreferrer')` and closed palette; 0 console errors; network requests local-only (`localhost:3456` assets/fonts/API).
+  - Offline/dark scan: only local `http://localhost` fallback in `LanShareQrModal`; no external CDN/font URLs; only intentional video-overlay `bg-white/xx` classes in player controls.
+  - Cleanup: unregistered test folder (cascade), deleted `/tmp/opencode/prepstream-audit-*` fixtures/scripts/logs, cleared test thumbnails/optimized cache, stopped test server; verified test tables (`RootFolder`, `Playlist`, `Video`, `StudyDocument`, `BookmarkNote`, `VideoProgress`, `WatchHistory`) at 0, PRAGMAs `wal`/`5000`/`foreign_keys=1`, port 3456 free. Pre-existing local user data (profiles, study sessions, custom watch-later rows) left untouched.
+- **Known Notes:** Revision Hub "Load More Notes" uses 50-note pages; `hasNextPage` is inferred from full pages, so an exact multiple of 50 may show the button once more before resolving empty. `useNotes` retained for existing single-page consumers.
+- **Next Action:** None from audit; all five findings resolved and verified.
