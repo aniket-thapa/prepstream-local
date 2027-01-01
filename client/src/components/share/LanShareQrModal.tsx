@@ -149,9 +149,7 @@ export function LanShareQrModal({ open, onClose }: LanShareQrModalProps) {
               </div>
 
               <div className="mt-5 rounded-xl border border-border-subtle bg-bg-surface p-3">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                  LAN URL
-                </p>
+                <p className="text-xs font-medium text-text-secondary">LAN URL</p>
                 <div className="mt-1.5 flex items-center gap-2">
                   <a
                     href={lanUrl}

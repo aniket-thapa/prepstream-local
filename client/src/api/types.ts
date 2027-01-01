@@ -463,6 +463,9 @@ export interface ContinueWatchingItem {
   title: string;
   playlistId: string;
   playlistTitle: string;
+  courseKey: string;
+  courseTitle: string;
+  relativePath: string;
   examTag: string;
   subject: string;
   teacher: string;

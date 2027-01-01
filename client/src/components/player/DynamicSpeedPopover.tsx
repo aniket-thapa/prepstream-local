@@ -158,7 +158,7 @@ export function DynamicSpeedPopover({
       if (fill) {
         fill.style.width = `${percent}%`;
         fill.style.backgroundColor =
-          db >= threshold ? 'var(--status-complete)' : '#4B5563';
+          db >= threshold ? 'var(--status-complete)' : 'var(--text-muted)';
       }
       const text = meterTextRef.current;
       if (text) {
@@ -179,7 +179,7 @@ export function DynamicSpeedPopover({
     ? 'bg-status-complete/20 text-status-complete'
     : settings.enabled
       ? 'bg-accent-primary/20 text-accent-primary'
-      : 'text-[#9CA3AF] hover:bg-white/15 hover:text-white';
+      : 'text-text-secondary hover:bg-white/10 hover:text-text-primary';
 
   return (
     <div ref={rootRef} className="relative flex items-center gap-1" data-player-control>
@@ -219,7 +219,7 @@ export function DynamicSpeedPopover({
           <span className="font-mono tabular-nums">{formatSpeed(effectiveSkipSpeed)}</span>
         ) : settings.enabled ? (
           <span className="flex items-center gap-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wide">Auto</span>
+            <span className="text-[10px] font-medium">Auto</span>
             <span className="h-1.5 w-1.5 rounded-full bg-accent-primary" aria-hidden="true" />
           </span>
         ) : null}
@@ -228,7 +228,7 @@ export function DynamicSpeedPopover({
       {open && typeof document !== 'undefined' && createPortal(
         <div
           ref={popoverRef}
-          className="fixed z-[100] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border-subtle bg-bg-elevated p-3.5 shadow-2xl"
+          className="fixed z-[100] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-subtle)] bg-[#191D26] p-3.5 shadow-2xl"
           data-player-control
           style={{
             top: popoverPosition?.top ?? 0,
@@ -290,7 +290,7 @@ export function DynamicSpeedPopover({
               <div
                 ref={meterFillRef}
                 className="h-full rounded-full transition-[width] duration-75"
-                style={{ width: '0%', backgroundColor: '#4B5563' }}
+                style={{ width: '0%', backgroundColor: 'var(--text-muted)' }}
               />
               <div
                 className="pointer-events-none absolute inset-y-0 w-px bg-status-warning"
@@ -307,9 +307,7 @@ export function DynamicSpeedPopover({
 
           {/* Mic presets */}
           <div className="mt-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-              Mic preset
-            </p>
+            <p className="text-[11px] font-medium text-text-secondary">Mic preset</p>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5">
               {MIC_PRESETS.map((preset) => {
                 const active = Math.abs(settings.thresholdDb - preset.db) < 0.5;

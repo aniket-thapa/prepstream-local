@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp, ListTree } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import type { VideoCourseTopic } from '../../api/types';
 
 interface CourseTopicSwitcherProps {
@@ -8,6 +8,7 @@ interface CourseTopicSwitcherProps {
   courseTitle: string;
   currentTopicTitle: string;
   topics: VideoCourseTopic[];
+  className?: string;
 }
 
 function topicParentLabel(relativePath: string): string | null {
@@ -23,6 +24,7 @@ export function CourseTopicSwitcher({
   courseTitle,
   currentTopicTitle,
   topics,
+  className,
 }: CourseTopicSwitcherProps) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
@@ -40,46 +42,43 @@ export function CourseTopicSwitcher({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-border-subtle bg-bg-surface">
+    <div
+      className={
+        className ??
+        'border-b border-[var(--border-subtle)] bg-[#12151B]'
+      }
+    >
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-            <ListTree className="h-3 w-3" aria-hidden="true" />
-            Course
-          </p>
-          <nav
-            aria-label="Course topic breadcrumb"
-            className="mt-1 flex min-w-0 items-center gap-1 text-xs"
-          >
-            {courseKey ? (
-              <Link
-                to={`/courses/${encodeURIComponent(courseKey)}`}
-                className="max-w-[55%] truncate font-medium text-text-secondary transition-colors hover:text-accent-hover"
-                title={courseTitle}
-              >
-                {courseTitle}
-              </Link>
-            ) : (
-              <span className="max-w-[55%] truncate font-medium text-text-secondary">
-                {courseTitle}
-              </span>
-            )}
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
-            <span
-              className="min-w-0 flex-1 truncate font-semibold text-text-primary"
-              title={currentTopicTitle}
+        <nav
+          aria-label="Course topic breadcrumb"
+          className="flex min-w-0 flex-1 items-center gap-1 text-xs"
+        >
+          {courseKey ? (
+            <Link
+              to={`/courses/${encodeURIComponent(courseKey)}`}
+              className="max-w-[45%] truncate text-text-secondary transition-colors hover:text-text-primary"
+              title={courseTitle}
             >
-              {currentTopicTitle}
-            </span>
-          </nav>
-        </div>
+              {courseTitle}
+            </Link>
+          ) : (
+            <span className="max-w-[45%] truncate text-text-secondary">{courseTitle}</span>
+          )}
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+          <span
+            className="min-w-0 flex-1 truncate font-medium text-text-primary"
+            title={currentTopicTitle}
+          >
+            {currentTopicTitle}
+          </span>
+        </nav>
         {topics.length > 0 && (
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}
             aria-expanded={open}
             aria-haspopup="listbox"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-subtle bg-bg-elevated px-2 py-1.5 text-[11px] font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
           >
             Topics
             {open ? (
@@ -95,7 +94,7 @@ export function CourseTopicSwitcher({
         <ul
           role="listbox"
           aria-label="Course topics"
-          className="max-h-72 space-y-0.5 overflow-y-auto border-t border-border-subtle bg-bg-elevated/60 p-1.5"
+          className="max-h-72 space-y-0.5 overflow-y-auto border-t border-[var(--border-subtle)] bg-[#191D26] p-1.5"
         >
           {topics.map((topic, index) => {
             const targetId = getResumeId(topic);

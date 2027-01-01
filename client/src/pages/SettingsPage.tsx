@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Cloud,
@@ -8,7 +8,6 @@ import {
   HardDrive,
   Loader2,
   RefreshCw,
-  Target,
   Trash2,
   Upload,
   Wifi,
@@ -19,6 +18,7 @@ import {
   useFolders,
   useHealth,
   useImportProfile,
+  useProfiles,
   useRescanFolders,
   useSyncCompletionInvalidation,
   useSyncDriveRoot,
@@ -26,11 +26,18 @@ import {
   useUpdateFolder,
   useUpdateProfile,
 } from '../api/hooks';
-import type { ProfileImportSummary, RootFolder } from '../api/types';
+import type { ProfileImportSummary, ProfileAppState, RootFolder } from '../api/types';
 import { GoogleDriveSettingsSection } from '../components/folders/GoogleDriveSettingsSection';
 import { ServerFolderBrowserModal } from '../components/folders/ServerFolderBrowserModal';
 import { LanShareQrModal } from '../components/share/LanShareQrModal';
+import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { DropdownMenu } from '../components/ui/DropdownMenu';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Input } from '../components/ui/Input';
+import { Select } from '../components/ui/Select';
+import { Tabs } from '../components/ui/Tabs';
+import { formatSpeed } from '../utils/format';
 
 const DRIVE_SYNC_OPTIONS = [
   { value: 0, label: 'Manual' },
@@ -38,6 +45,12 @@ const DRIVE_SYNC_OPTIONS = [
   { value: 30, label: '30m' },
   { value: 60, label: '60m' },
 ];
+
+const PLAYBACK_SPEED_OPTIONS = [
+  0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5, 4,
+];
+
+type SettingsTab = 'library' | 'drive' | 'playback' | 'backup';
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) {
@@ -49,7 +62,60 @@ function formatTimestamp(iso: string | null): string {
   }).format(new Date(iso));
 }
 
+function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base ${
+        checked
+          ? 'border-accent-primary bg-accent-primary'
+          : 'border-[var(--border-subtle)] bg-bg-surface'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 rounded-full bg-text-primary transition-transform ${
+          checked ? 'translate-x-6' : 'translate-x-1'
+        }`}
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
+function SettingRow({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-text-primary">{label}</p>
+        {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
 export function SettingsPage() {
+  const [tab, setTab] = useState<SettingsTab>('library');
   const [browserOpen, setBrowserOpen] = useState(false);
   const [lanShareOpen, setLanShareOpen] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<RootFolder | null>(null);
@@ -59,10 +125,17 @@ export function SettingsPage() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importSummary, setImportSummary] = useState<ProfileImportSummary | null>(null);
+  const [speedInput, setSpeedInput] = useState(1);
+  const [autoplayInput, setAutoplayInput] = useState(true);
+  const [silenceEnabledInput, setSilenceEnabledInput] = useState(false);
+  const [silenceThresholdInput, setSilenceThresholdInput] = useState(-35);
+  const [silenceSpeedInput, setSilenceSpeedInput] = useState(3.5);
+  const [silenceMinMsInput, setSilenceMinMsInput] = useState(450);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const healthQuery = useHealth();
   const foldersQuery = useFolders();
+  const profilesQuery = useProfiles();
   const deleteFolder = useDeleteFolder();
   const rescan = useRescanFolders();
   const syncDriveRoot = useSyncDriveRoot();
@@ -76,6 +149,9 @@ export function SettingsPage() {
   const health = healthQuery.data;
   const activeProfile = health?.activeProfile ?? null;
   const folders = foldersQuery.data ?? [];
+  const profiles = profilesQuery.data ?? [];
+  const profileDetail = profiles.find((profile) => profile.id === activeProfile?.id) ?? null;
+  const appState = profileDetail?.appState ?? null;
   const ffmpegMissing =
     health !== undefined && (!health.ffmpegAvailable || !health.ffprobeAvailable);
 
@@ -84,6 +160,36 @@ export function SettingsPage() {
       setGoalInput(String(activeProfile.dailyGoalMins));
     }
   }, [activeProfile?.id, activeProfile?.dailyGoalMins]);
+
+  useEffect(() => {
+    if (!appState) {
+      return;
+    }
+    setSpeedInput(appState.defaultPlaybackSpeed);
+    setAutoplayInput(appState.autoplayNext);
+    setSilenceEnabledInput(appState.skipSilenceEnabled);
+    setSilenceThresholdInput(appState.skipSilenceThresholdDb);
+    setSilenceSpeedInput(appState.skipSilenceSpeed);
+    setSilenceMinMsInput(appState.skipSilenceMinMs);
+  }, [
+    profileDetail?.id,
+    appState?.defaultPlaybackSpeed,
+    appState?.autoplayNext,
+    appState?.skipSilenceEnabled,
+    appState?.skipSilenceThresholdDb,
+    appState?.skipSilenceSpeed,
+    appState?.skipSilenceMinMs,
+  ]);
+
+  const patchAppState = (patch: Partial<ProfileAppState>) => {
+    if (!activeProfile) {
+      return;
+    }
+    updateProfile.mutate({
+      id: activeProfile.id,
+      payload: { appState: patch },
+    });
+  };
 
   const handleConfirmDelete = () => {
     if (!folderToDelete) {
@@ -160,42 +266,43 @@ export function SettingsPage() {
 
   const goalError =
     updateProfile.error instanceof Error ? updateProfile.error.message : null;
+  const folderActionError =
+    rescan.error instanceof Error
+      ? rescan.error.message
+      : syncDriveRoot.error instanceof Error
+        ? syncDriveRoot.error.message
+        : updateDriveFolder.error instanceof Error
+          ? updateDriveFolder.error.message
+          : updateFolder.error instanceof Error
+            ? updateFolder.error.message
+            : null;
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-text-primary">Settings</h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Manage local lecture folders, optional Google Drive sync, and library preferences.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => rescan.mutate(undefined)}
-            disabled={isScanning || rescan.isPending || folders.length === 0}
-            className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-3.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isScanning || rescan.isPending ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            {isScanning ? 'Rescanning...' : 'Rescan All'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setBrowserOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base"
-          >
-            <FolderPlus className="h-4 w-4" aria-hidden="true" />
-            Add Lecture Folder
-          </button>
-        </div>
+    <div className="mx-auto max-w-3xl">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-[-0.015em] text-text-primary">Settings</h1>
+        {activeProfile && (
+          <span className="text-xs text-text-secondary">
+            Profile · <span className="text-text-primary">{activeProfile.name}</span>
+          </span>
+        )}
       </header>
 
+      <Tabs
+        className="mt-4"
+        ariaLabel="Settings sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: 'library', label: 'Library' },
+          { value: 'drive', label: 'Google Drive' },
+          { value: 'playback', label: 'Playback' },
+          { value: 'backup', label: 'Backup & Share' },
+        ]}
+      />
+
       {ffmpegMissing && (
-        <div className="mt-6 flex items-start gap-3 rounded-xl border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-sm text-status-warning">
+        <div className="mt-5 flex items-start gap-3 border-b border-status-warning/30 pb-4 text-sm text-status-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
             <p className="font-medium">ffmpeg / ffprobe not detected</p>
@@ -214,223 +321,149 @@ export function SettingsPage() {
         </div>
       )}
 
-      <section className="mt-8">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-text-primary">Lecture Root Folders</h2>
-            <p className="mt-1 text-xs text-text-secondary">
-              Read-only access. PrepStream never deletes, renames, or modifies your files.
-            </p>
-          </div>
-          {foldersQuery.data && (
-            <span className="shrink-0 rounded-full border border-border-subtle bg-bg-surface px-2.5 py-1 font-mono text-[11px] text-text-secondary">
-              {folders.length} {folders.length === 1 ? 'folder' : 'folders'}
-            </span>
-          )}
-        </div>
-
-        <div className="mt-4">
-          {foldersQuery.isLoading && (
-            <div className="space-y-2 rounded-xl border border-border-subtle bg-bg-surface p-4">
-              {[0, 1, 2].map((row) => (
-                <div key={row} className="flex items-center gap-4 py-2">
-                  <div className="h-10 w-10 animate-pulse rounded-lg bg-bg-elevated" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-4 w-1/3 animate-pulse rounded bg-bg-elevated" />
-                    <div className="h-3 w-2/3 animate-pulse rounded bg-bg-elevated" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {foldersQuery.isError && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-danger/40 bg-status-danger/10 px-4 py-3 text-sm text-status-danger">
-              <span>
-                {foldersQuery.error instanceof Error
-                  ? foldersQuery.error.message
-                  : 'Unable to load registered folders.'}
-              </span>
-              <button
-                type="button"
-                onClick={() => void foldersQuery.refetch()}
-                className="rounded-lg border border-status-danger/40 px-3 py-1.5 text-xs font-medium hover:bg-status-danger/15"
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          {!foldersQuery.isLoading && !foldersQuery.isError && folders.length === 0 && (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-bg-surface px-6 py-12 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-bg-elevated text-accent-primary">
-                <FolderOpen className="h-6 w-6" aria-hidden="true" />
-              </span>
-              <h3 className="mt-4 text-base font-semibold text-text-primary">
-                No lecture folders yet
-              </h3>
-              <p className="mt-1.5 max-w-md text-sm leading-relaxed text-text-secondary">
-                Add the local folder where your downloaded video lectures are stored, or connect
-                Google Drive below and select specific Drive folders. You can register as many
-                folders as you need.
+      <div className="mt-6">
+        {tab === 'library' && (
+          <section aria-label="Library folders">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-text-secondary">
+                {folders.length === 0
+                  ? 'No folders registered'
+                  : `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'} registered · read-only`}
               </p>
-              <button
-                type="button"
-                onClick={() => setBrowserOpen(true)}
-                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
-              >
-                <FolderPlus className="h-4 w-4" aria-hidden="true" />
-                Add Lecture Folder
-              </button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => rescan.mutate(undefined)}
+                  disabled={isScanning || rescan.isPending || folders.length === 0}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${isScanning || rescan.isPending ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  {isScanning ? 'Rescanning...' : 'Rescan all'}
+                </Button>
+                <Button size="sm" variant="primary" onClick={() => setBrowserOpen(true)}>
+                  <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add local folder
+                </Button>
+              </div>
             </div>
-          )}
 
-          {!foldersQuery.isLoading && !foldersQuery.isError && folders.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-surface">
-              <table className="w-full min-w-[820px] border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-border-subtle text-[11px] uppercase tracking-wider text-text-muted">
-                    <th className="px-4 py-2.5 font-medium">Folder</th>
-                    <th className="px-3 py-2.5 font-medium">Source</th>
-                    <th className="px-3 py-2.5 font-medium">Status</th>
-                    <th className="px-3 py-2.5 font-medium">Library</th>
-                    <th className="px-3 py-2.5 font-medium">Auto-Sync</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {folders.map((folder) => {
-                    const isDrive = folder.sourceType === 'GDRIVE';
-                    const rowSyncing =
-                      (rescan.isPending && rescan.variables === folder.id) ||
-                      (syncDriveRoot.isPending && syncDriveRoot.variables === folder.id);
-                    const autoSyncPending =
-                      updateDriveFolder.isPending &&
-                      updateDriveFolder.variables?.rootId === folder.id;
-                    const modePending =
-                      updateFolder.isPending && updateFolder.variables?.id === folder.id;
-                    const isMultiCourse = folder.folderMode === 'MULTI_COURSE';
-                    const syncValues = DRIVE_SYNC_OPTIONS.map((option) => option.value);
-                    const hasCustomInterval = !syncValues.includes(folder.autoSyncIntervalMins);
-                    return (
-                      <tr
-                        key={folder.id}
-                        className="border-b border-border-subtle align-top last:border-b-0 hover:bg-bg-elevated/30"
-                      >
-                        <td className="max-w-[320px] px-4 py-3">
-                          <div className="flex items-start gap-3">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-                              {isDrive ? (
-                                <Cloud className="h-4 w-4" aria-hidden="true" />
-                              ) : (
-                                <HardDrive className="h-4 w-4" aria-hidden="true" />
-                              )}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-semibold text-text-primary" title={folder.name}>
-                                {folder.name}
-                              </p>
-                              <p
-                                className="mt-0.5 truncate font-mono text-[11px] text-text-secondary"
-                                title={folder.absPath}
-                              >
-                                {isDrive
-                                  ? `${folder.driveAccountEmail ?? 'Google Drive'}${
-                                      folder.driveFolderId ? ` · ${folder.driveFolderId}` : ''
-                                    }`
-                                  : folder.absPath}
-                              </p>
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    updateFolder.mutate({
-                                      id: folder.id,
-                                      payload: {
-                                        folderMode: isMultiCourse
-                                          ? 'SINGLE_COURSE'
-                                          : 'MULTI_COURSE',
-                                      },
-                                    })
-                                  }
-                                  disabled={modePending}
-                                  title="Switch course grouping mode"
-                                  aria-label={`Toggle course grouping mode for ${folder.name}`}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-60 ${
-                                    isMultiCourse
-                                      ? 'border-accent-primary/40 bg-accent-primary/10 text-accent-primary hover:bg-accent-primary/15'
-                                      : 'border-border-subtle text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-                                  }`}
-                                >
-                                  {modePending && (
-                                    <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
-                                  )}
-                                  {isMultiCourse ? 'Multi-Course' : 'Single Course'}
-                                </button>
-                                {folder.defaultExam && (
-                                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
-                                    {folder.defaultExam}
-                                  </span>
-                                )}
-                                {folder.defaultSubject && (
-                                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
-                                    {folder.defaultSubject}
-                                  </span>
-                                )}
-                                {folder.defaultTeacher && folder.defaultTeacher !== 'Unknown' && (
-                                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-secondary">
-                                    {folder.defaultTeacher}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                              isDrive
-                                ? 'border-accent-primary/30 bg-accent-primary/10 text-accent-primary'
-                                : 'border-border-subtle bg-bg-elevated text-text-secondary'
-                            }`}
+            {foldersQuery.isLoading && (
+              <div className="mt-4 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                {[0, 1, 2].map((row) => (
+                  <div key={row} className="flex items-center gap-4 py-4">
+                    <div className="flex-1 space-y-2">
+                      <div className="h-4 w-1/3 animate-pulse rounded bg-bg-elevated" />
+                      <div className="h-3 w-2/3 animate-pulse rounded bg-bg-elevated" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {foldersQuery.isError && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-y border-status-danger/30 py-3 text-sm text-status-danger">
+                <span>
+                  {foldersQuery.error instanceof Error
+                    ? foldersQuery.error.message
+                    : 'Unable to load registered folders.'}
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => void foldersQuery.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {!foldersQuery.isLoading && !foldersQuery.isError && folders.length === 0 && (
+              <EmptyState
+                icon={FolderOpen}
+                message="No lecture folders yet. Add a local folder, or connect Google Drive and select specific folders."
+                actionLabel="Add local folder"
+                onAction={() => setBrowserOpen(true)}
+              />
+            )}
+
+            {!foldersQuery.isLoading && !foldersQuery.isError && folders.length > 0 && (
+              <ul className="mt-4 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                {folders.map((folder) => {
+                  const isDrive = folder.sourceType === 'GDRIVE';
+                  const rowSyncing =
+                    (rescan.isPending && rescan.variables === folder.id) ||
+                    (syncDriveRoot.isPending && syncDriveRoot.variables === folder.id);
+                  const autoSyncPending =
+                    updateDriveFolder.isPending &&
+                    updateDriveFolder.variables?.rootId === folder.id;
+                  const modePending =
+                    updateFolder.isPending && updateFolder.variables?.id === folder.id;
+                  const isMultiCourse = folder.folderMode === 'MULTI_COURSE';
+                  const syncValues = DRIVE_SYNC_OPTIONS.map((option) => option.value);
+                  const hasCustomInterval = !syncValues.includes(folder.autoSyncIntervalMins);
+                  const metaDetails = [
+                    folder.defaultExam,
+                    folder.defaultSubject,
+                    folder.defaultTeacher && folder.defaultTeacher !== 'Unknown'
+                      ? folder.defaultTeacher
+                      : null,
+                  ].filter(Boolean);
+
+                  return (
+                    <li key={folder.id} className="flex items-start gap-3 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <p
+                            className="truncate text-sm font-medium text-text-primary"
+                            title={folder.name}
                           >
-                            {isDrive && <Cloud className="h-3 w-3" aria-hidden="true" />}
+                            {folder.name}
+                          </p>
+                          {!folder.isOnline && (
+                            <span className="text-xs text-status-warning">
+                              {isDrive ? 'Offline' : 'Drive offline'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-secondary">
+                          <span className="inline-flex items-center gap-1.5">
+                            {isDrive ? (
+                              <Cloud className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <HardDrive className="h-3 w-3" aria-hidden="true" />
+                            )}
                             {isDrive ? 'Google Drive' : 'Local'}
                           </span>
-                        </td>
-                        <td className="px-3 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                              folder.isOnline
-                                ? 'bg-status-complete/10 text-status-complete'
-                                : 'bg-status-warning/10 text-status-warning'
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                folder.isOnline ? 'bg-status-complete' : 'bg-status-warning'
-                              }`}
-                              aria-hidden="true"
-                            />
-                            {folder.isOnline ? 'Online' : isDrive ? 'Offline' : 'Drive Offline'}
-                          </span>
-                          <p className="mt-1.5 whitespace-nowrap text-[11px] text-text-muted">
-                            Scanned: {formatTimestamp(folder.lastScannedAt)}
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-xs text-text-secondary">
-                          <div className="font-mono tabular-nums">
+                          <span aria-hidden="true">·</span>
+                          <span>{isMultiCourse ? 'Multi-course' : 'Single course'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
                             {folder.playlistCount}{' '}
-                            {folder.playlistCount === 1 ? 'playlist' : 'playlists'}
-                          </div>
-                          <div className="mt-1 font-mono tabular-nums">
+                            {folder.playlistCount === 1 ? 'topic' : 'topics'} ·{' '}
                             {folder.videoCount} {folder.videoCount === 1 ? 'video' : 'videos'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          {isDrive ? (
-                            <div className="flex items-center gap-1.5">
-                              <select
+                          </span>
+                          {metaDetails.length > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{metaDetails.join(' · ')}</span>
+                            </>
+                          )}
+                        </p>
+                        <p
+                          className="mt-0.5 truncate font-mono text-[11px] text-text-muted"
+                          title={folder.absPath}
+                        >
+                          {isDrive
+                            ? `${folder.driveAccountEmail ?? 'Google Drive'}${
+                                folder.driveFolderId ? ` · ${folder.driveFolderId}` : ''
+                              }`
+                            : folder.absPath}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted">
+                          <span>Scanned {formatTimestamp(folder.lastScannedAt)}</span>
+                          {isDrive && (
+                            <label className="inline-flex items-center gap-1.5">
+                              <span>Auto-sync</span>
+                              <Select
                                 value={String(folder.autoSyncIntervalMins)}
                                 onChange={(event) =>
                                   updateDriveFolder.mutate({
@@ -441,7 +474,7 @@ export function SettingsPage() {
                                 disabled={autoSyncPending}
                                 aria-label={`Auto-sync interval for ${folder.name}`}
                                 title="Auto-sync interval"
-                                className="h-8 rounded-lg border border-border-subtle bg-bg-base px-2 text-xs text-text-primary focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30 disabled:opacity-60"
+                                className="h-7 w-auto px-2 text-[11px]"
                               >
                                 {DRIVE_SYNC_OPTIONS.map((option) => (
                                   <option key={option.value} value={option.value}>
@@ -453,226 +486,374 @@ export function SettingsPage() {
                                     {folder.autoSyncIntervalMins}m
                                   </option>
                                 )}
-                              </select>
+                              </Select>
                               {autoSyncPending && (
                                 <Loader2
-                                  className="h-3.5 w-3.5 animate-spin text-text-muted"
+                                  className="h-3 w-3 animate-spin text-text-muted"
                                   aria-hidden="true"
                                 />
                               )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-text-muted">Manual</span>
+                            </label>
                           )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isDrive) {
-                                  syncDriveRoot.mutate(folder.id);
-                                } else {
-                                  rescan.mutate(folder.id);
-                                }
-                              }}
-                              disabled={rowSyncing}
-                              title={isDrive ? 'Sync this Drive folder now' : 'Rescan this folder'}
-                              aria-label={`Sync Now: ${folder.name}`}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated px-2.5 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              <RefreshCw
-                                className={`h-3.5 w-3.5 ${rowSyncing ? 'animate-spin' : ''}`}
-                                aria-hidden="true"
-                              />
-                              <span className="hidden lg:inline">Sync Now</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                deleteFolder.reset();
-                                setFolderToDelete(folder);
-                              }}
-                              aria-label={`Remove ${folder.name}`}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-status-danger/50 hover:bg-status-danger/10 hover:text-status-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-status-danger"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span className="hidden lg:inline">Remove</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                          {modePending && (
+                            <span className="inline-flex items-center gap-1">
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                              Updating grouping...
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-          {(rescan.isError ||
-            syncDriveRoot.isError ||
-            updateDriveFolder.isError ||
-            updateFolder.isError) && (
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-xs text-status-warning">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                {rescan.error instanceof Error
-                  ? rescan.error.message
-                  : syncDriveRoot.error instanceof Error
-                    ? syncDriveRoot.error.message
-                    : updateDriveFolder.error instanceof Error
-                      ? updateDriveFolder.error.message
-                      : updateFolder.error instanceof Error
-                        ? updateFolder.error.message
-                        : 'Folder action failed.'}
-              </span>
-            </div>
-          )}
-        </div>
-      </section>
+                      <DropdownMenu
+                        ariaLabel={`Actions for ${folder.name}`}
+                        items={[
+                          {
+                            label: rowSyncing ? 'Syncing...' : 'Sync now',
+                            icon: RefreshCw,
+                            disabled: rowSyncing,
+                            onSelect: () => {
+                              if (isDrive) {
+                                syncDriveRoot.mutate(folder.id);
+                              } else {
+                                rescan.mutate(folder.id);
+                              }
+                            },
+                          },
+                          {
+                            label: 'Switch mode',
+                            icon: FolderOpen,
+                            disabled: modePending,
+                            onSelect: () =>
+                              updateFolder.mutate({
+                                id: folder.id,
+                                payload: {
+                                  folderMode: isMultiCourse ? 'SINGLE_COURSE' : 'MULTI_COURSE',
+                                },
+                              }),
+                          },
+                          {
+                            label: 'Remove',
+                            icon: Trash2,
+                            danger: true,
+                            onSelect: () => {
+                              deleteFolder.reset();
+                              setFolderToDelete(folder);
+                            },
+                          },
+                        ]}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
 
-      <GoogleDriveSettingsSection />
-
-      <section className="mt-8 grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-              <Target className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-text-primary">Study Profile</h2>
-              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-                Active profile:{' '}
-                <span className="font-medium text-text-primary">
-                  {activeProfile?.name ?? 'Default'}
-                </span>
-                . Daily goal drives the Home and Analytics progress rings.
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <label htmlFor="settings-daily-goal" className="sr-only">
-                  Daily study goal in minutes
-                </label>
-                <input
-                  id="settings-daily-goal"
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={goalInput}
-                  onChange={(event) => setGoalInput(event.target.value)}
-                  className="w-28 rounded-lg border border-border-subtle bg-bg-base px-3 py-1.5 font-mono text-sm tabular-nums text-text-primary focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
-                />
-                <span className="text-xs text-text-secondary">minutes / day</span>
-                <button
-                  type="button"
-                  onClick={handleSaveGoal}
-                  disabled={!activeProfile || updateProfile.isPending}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {updateProfile.isPending && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  )}
-                  Save Goal
-                </button>
-                {goalSaved && (
-                  <span className="text-xs font-medium text-status-complete">Goal saved</span>
-                )}
+            {folderActionError && (
+              <div className="mt-3 flex items-start gap-2 text-xs text-status-warning">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{folderActionError}</span>
               </div>
-              {goalError && (
-                <p className="mt-2 text-xs text-status-danger">{goalError}</p>
-              )}
-            </div>
-          </div>
-        </div>
+            )}
+          </section>
+        )}
 
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-              <Wifi className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-text-primary">LAN Sharing</h2>
-              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-                Stream to a phone, tablet, or study partner on the same Wi-Fi with a local QR code.
+        {tab === 'drive' && <GoogleDriveSettingsSection />}
+
+        {tab === 'playback' && (
+          <section aria-label="Playback defaults">
+            {profilesQuery.isLoading && (
+              <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                {[0, 1, 2, 3].map((row) => (
+                  <div key={row} className="flex items-center justify-between gap-4 py-4">
+                    <div className="space-y-2">
+                      <div className="h-4 w-40 animate-pulse rounded bg-bg-elevated" />
+                      <div className="h-3 w-56 animate-pulse rounded bg-bg-elevated" />
+                    </div>
+                    <div className="h-8 w-20 animate-pulse rounded-lg bg-bg-elevated" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {profilesQuery.isError && (
+              <p className="border-y border-status-danger/30 py-3 text-sm text-status-danger">
+                {profilesQuery.error instanceof Error
+                  ? profilesQuery.error.message
+                  : 'Unable to load profile settings.'}
               </p>
-              {health?.lanUrl && (
-                <p className="mt-2 truncate font-mono text-xs text-text-secondary" title={health.lanUrl}>
-                  {health.lanUrl}
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => setLanShareOpen(true)}
-                className="mt-3 inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover"
-              >
-                <Wifi className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
-                Show QR Code
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+            )}
 
-      <section className="mt-4 rounded-xl border border-border-subtle bg-bg-surface p-4">
-        <div className="flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-            <Download className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-text-primary">Backup & Portability</h2>
-            <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-              Export your profile's playlist tags, progress, bookmarked notes, and custom playlists
-              as JSON. Import matches lectures by file hash, then by file name.
-            </p>
+            {!profilesQuery.isLoading && !profilesQuery.isError && !activeProfile && (
+              <EmptyState message="No active profile found. Create or select a profile from the top bar." />
+            )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleExport()}
-                disabled={exporting || !activeProfile}
-                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+            {!profilesQuery.isLoading && !profilesQuery.isError && activeProfile && (
+              <>
+                <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                  <SettingRow
+                    label="Default playback speed"
+                    description="Starting speed for newly opened lectures."
+                  >
+                    <Select
+                      value={String(speedInput)}
+                      onChange={(event) => {
+                        const value = Number(event.target.value);
+                        setSpeedInput(value);
+                        patchAppState({ defaultPlaybackSpeed: value });
+                      }}
+                      disabled={!profileDetail || updateProfile.isPending}
+                      aria-label="Default playback speed"
+                      className="h-8 w-24 text-xs"
+                    >
+                      {PLAYBACK_SPEED_OPTIONS.map((speed) => (
+                        <option key={speed} value={speed}>
+                          {formatSpeed(speed)}
+                        </option>
+                      ))}
+                    </Select>
+                  </SettingRow>
+
+                  <SettingRow
+                    label="Autoplay next"
+                    description="Continue to the next lecture automatically."
+                  >
+                    <Toggle
+                      checked={autoplayInput}
+                      onChange={(next) => {
+                        setAutoplayInput(next);
+                        patchAppState({ autoplayNext: next });
+                      }}
+                      label="Autoplay next lecture"
+                    />
+                  </SettingRow>
+
+                  <SettingRow
+                    label="Daily goal"
+                    description="Minutes per day used by Home and Analytics."
+                  >
+                    <Input
+                      id="settings-daily-goal"
+                      type="number"
+                      min={1}
+                      max={1440}
+                      value={goalInput}
+                      onChange={(event) => setGoalInput(event.target.value)}
+                      aria-label="Daily study goal in minutes"
+                      className="h-8 w-24 font-mono tabular-nums"
+                    />
+                    <span className="text-xs text-text-secondary">min</span>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={handleSaveGoal}
+                      loading={updateProfile.isPending}
+                      disabled={!activeProfile}
+                    >
+                      Save
+                    </Button>
+                    {goalSaved && (
+                      <span className="text-xs font-medium text-status-complete">Saved</span>
+                    )}
+                  </SettingRow>
+                </div>
+
+                <div className="mt-8">
+                  <h2 className="text-sm font-semibold text-text-primary">
+                    Skip silence defaults
+                  </h2>
+                  <p className="mt-1 text-xs text-text-secondary">
+                    Fast-forward silent stretches and snap back on speech.
+                  </p>
+
+                  <div className="mt-3 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                    <SettingRow
+                      label="Smart Silence Skipping"
+                      description="Enabled by default on the player (D hotkey)."
+                    >
+                      <Toggle
+                        checked={silenceEnabledInput}
+                        onChange={(next) => {
+                          setSilenceEnabledInput(next);
+                          patchAppState({ skipSilenceEnabled: next });
+                        }}
+                        label="Enable Smart Silence Skipping by default"
+                      />
+                    </SettingRow>
+
+                    <div className="py-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <label htmlFor="settings-silence-threshold" className="text-sm font-medium text-text-primary">
+                          Silence threshold
+                        </label>
+                        <span className="font-mono text-xs tabular-nums text-text-secondary">
+                          {silenceThresholdInput} dB
+                        </span>
+                      </div>
+                      <input
+                        id="settings-silence-threshold"
+                        type="range"
+                        min={-55}
+                        max={-15}
+                        step={1}
+                        value={silenceThresholdInput}
+                        onChange={(event) => setSilenceThresholdInput(Number(event.target.value))}
+                        onPointerUp={(event) =>
+                          patchAppState({
+                            skipSilenceThresholdDb: Number(event.currentTarget.value),
+                          })
+                        }
+                        onKeyUp={(event) =>
+                          patchAppState({
+                            skipSilenceThresholdDb: Number(event.currentTarget.value),
+                          })
+                        }
+                        onBlur={(event) =>
+                          patchAppState({
+                            skipSilenceThresholdDb: Number(event.currentTarget.value),
+                          })
+                        }
+                        className="mt-2 w-full accent-accent-primary"
+                      />
+                    </div>
+
+                    <div className="py-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <label htmlFor="settings-silence-speed" className="text-sm font-medium text-text-primary">
+                          Skip speed
+                        </label>
+                        <span className="font-mono text-xs tabular-nums text-text-secondary">
+                          {formatSpeed(silenceSpeedInput)}
+                        </span>
+                      </div>
+                      <input
+                        id="settings-silence-speed"
+                        type="range"
+                        min={1.5}
+                        max={4}
+                        step={0.25}
+                        value={silenceSpeedInput}
+                        onChange={(event) => setSilenceSpeedInput(Number(event.target.value))}
+                        onPointerUp={(event) =>
+                          patchAppState({ skipSilenceSpeed: Number(event.currentTarget.value) })
+                        }
+                        onKeyUp={(event) =>
+                          patchAppState({ skipSilenceSpeed: Number(event.currentTarget.value) })
+                        }
+                        onBlur={(event) =>
+                          patchAppState({ skipSilenceSpeed: Number(event.currentTarget.value) })
+                        }
+                        className="mt-2 w-full accent-accent-primary"
+                      />
+                    </div>
+
+                    <div className="py-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <label htmlFor="settings-silence-delay" className="text-sm font-medium text-text-primary">
+                          Trigger delay
+                        </label>
+                        <span className="font-mono text-xs tabular-nums text-text-secondary">
+                          {silenceMinMsInput} ms
+                        </span>
+                      </div>
+                      <input
+                        id="settings-silence-delay"
+                        type="range"
+                        min={200}
+                        max={1500}
+                        step={50}
+                        value={silenceMinMsInput}
+                        onChange={(event) => setSilenceMinMsInput(Number(event.target.value))}
+                        onPointerUp={(event) =>
+                          patchAppState({ skipSilenceMinMs: Number(event.currentTarget.value) })
+                        }
+                        onKeyUp={(event) =>
+                          patchAppState({ skipSilenceMinMs: Number(event.currentTarget.value) })
+                        }
+                        onBlur={(event) =>
+                          patchAppState({ skipSilenceMinMs: Number(event.currentTarget.value) })
+                        }
+                        className="mt-2 w-full accent-accent-primary"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {goalError && <p className="mt-3 text-xs text-status-danger">{goalError}</p>}
+              </>
+            )}
+          </section>
+        )}
+
+        {tab === 'backup' && (
+          <section aria-label="Backup and sharing">
+            <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+              <SettingRow
+                label="LAN sharing"
+                description="Stream to a phone, tablet, or study partner on the same Wi-Fi with a QR code."
               >
-                {exporting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
+                {health?.lanUrl && (
+                  <span
+                    className="max-w-56 truncate font-mono text-xs text-text-secondary"
+                    title={health.lanUrl}
+                  >
+                    {health.lanUrl}
+                  </span>
                 )}
-                Export JSON Backup
-              </button>
-              <button
-                type="button"
-                onClick={() => importInputRef.current?.click()}
-                disabled={importProfile.isPending || !activeProfile}
-                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+                <Button size="sm" variant="secondary" onClick={() => setLanShareOpen(true)}>
+                  <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+                  Show QR code
+                </Button>
+              </SettingRow>
+
+              <SettingRow
+                label="Export JSON backup"
+                description="Playlist tags, progress, notes, and custom playlists for the active profile."
               >
-                {importProfile.isPending ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
-                )}
-                Import JSON Backup
-              </button>
-              <input
-                ref={importInputRef}
-                type="file"
-                accept="application/json,.json"
-                onChange={(event) => void handleImportFile(event)}
-                aria-label="Import PrepStream backup JSON"
-                className="sr-only"
-              />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleExport()}
+                  loading={exporting}
+                  disabled={!activeProfile}
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Export backup
+                </Button>
+              </SettingRow>
+
+              <SettingRow
+                label="Import JSON backup"
+                description="Matches lectures by file hash, then by file name."
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => importInputRef.current?.click()}
+                  loading={importProfile.isPending}
+                  disabled={!activeProfile}
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  Import backup
+                </Button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={(event) => void handleImportFile(event)}
+                  aria-label="Import PrepStream backup JSON"
+                  className="sr-only"
+                />
+              </SettingRow>
             </div>
 
             {exportError && (
-              <p className="mt-3 rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
-                {exportError}
-              </p>
+              <p className="mt-3 text-xs text-status-danger">{exportError}</p>
             )}
             {importError && (
-              <p className="mt-3 rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
-                {importError}
-              </p>
+              <p className="mt-3 text-xs text-status-danger">{importError}</p>
             )}
             {importSummary && (
-              <div className="mt-3 rounded-lg border border-status-complete/40 bg-status-complete/10 px-3 py-2 text-xs text-status-complete">
+              <div className="mt-4 text-xs leading-relaxed text-status-complete">
                 Import complete: {importSummary.playlistsMatched} playlist tags,{' '}
                 {importSummary.progressImported} progress records, {importSummary.notesImported}{' '}
                 notes, {importSummary.customPlaylistsImported} custom playlists (
@@ -685,25 +866,9 @@ export function SettingsPage() {
                 )}
               </div>
             )}
-          </div>
-        </div>
-      </section>
-
-      <section className="mt-8 rounded-xl border border-border-subtle bg-bg-surface p-4">
-        <div className="flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-status-complete">
-            <FolderOpen className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="text-sm font-semibold text-text-primary">Local-First & Offline Ready</h2>
-            <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-              Local folders, notes, progress, and analytics stay on this machine and work fully
-              offline. Optional Google Drive access is read-only and only runs for folders you
-              explicitly select.
-            </p>
-          </div>
-        </div>
-      </section>
+          </section>
+        )}
+      </div>
 
       <ServerFolderBrowserModal open={browserOpen} onClose={() => setBrowserOpen(false)} />
       <LanShareQrModal open={lanShareOpen} onClose={() => setLanShareOpen(false)} />

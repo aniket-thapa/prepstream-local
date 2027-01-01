@@ -57,9 +57,7 @@ export function SpeedMenu({ speed, onChange, onOpenChange }: SpeedMenuProps) {
           data-player-control
         >
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-              Fine tune speed
-            </p>
+            <p className="text-xs font-medium text-text-secondary">Fine tune speed</p>
             <span className="font-mono text-xs font-semibold tabular-nums text-accent-primary">
               {formatSpeed(speed)}
             </span>

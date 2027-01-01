@@ -1,18 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  CheckCircle2,
-  Clock3,
-  History,
-  Loader2,
-  Play,
-  Search,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { History, Play, Search, X } from 'lucide-react';
 import { useClearHistory, useDeleteHistoryItem, useHistory } from '../api/hooks';
 import type { HistoryItem } from '../api/types';
+import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { Input } from '../components/ui/Input';
+import { Select } from '../components/ui/Select';
 import { formatTime } from '../utils/format';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -29,10 +23,10 @@ function groupHistory(items: HistoryItem[]): Array<{ label: string; items: Histo
   const yesterdayStart = todayStart - 86_400_000;
   const weekStart = todayStart - 6 * 86_400_000;
 
-  const buckets: Record<'Today' | 'Yesterday' | 'This Week' | 'Earlier', HistoryItem[]> = {
+  const buckets: Record<'Today' | 'Yesterday' | 'This week' | 'Earlier', HistoryItem[]> = {
     Today: [],
     Yesterday: [],
-    'This Week': [],
+    'This week': [],
     Earlier: [],
   };
 
@@ -45,13 +39,13 @@ function groupHistory(items: HistoryItem[]): Array<{ label: string; items: Histo
     } else if (time >= yesterdayStart) {
       buckets.Yesterday.push(item);
     } else if (time >= weekStart) {
-      buckets['This Week'].push(item);
+      buckets['This week'].push(item);
     } else {
       buckets.Earlier.push(item);
     }
   }
 
-  return (['Today', 'Yesterday', 'This Week', 'Earlier'] as const)
+  return (['Today', 'Yesterday', 'This week', 'Earlier'] as const)
     .filter((label) => buckets[label].length > 0)
     .map((label) => ({ label, items: buckets[label] }));
 }
@@ -91,70 +85,63 @@ export function HistoryPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
-            Watch History
-          </h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Everything you studied, grouped chronologically. Re-watches create fresh entries.
-          </p>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-[-0.015em] text-text-primary">History</h1>
         {totalItems > 0 && (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={() => setConfirmClear(true)}
             disabled={clearHistory.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-1.5 text-xs font-medium text-status-danger transition-colors hover:bg-status-danger/15 disabled:opacity-60"
+            className="text-text-secondary hover:text-status-danger"
           >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Clear All History
-          </button>
+            Clear history
+          </Button>
         )}
       </header>
 
-      <section className="mt-4 flex flex-col gap-2 rounded-xl border border-border-subtle bg-bg-surface p-3 sm:flex-row sm:items-center">
+      <section className="mt-4 flex flex-col gap-2 border-y border-[var(--border-subtle)] py-3 sm:flex-row sm:items-center">
         <div className="relative min-w-0 flex-1">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
             aria-hidden="true"
           />
-          <input
+          <Input
             type="text"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search history by lecture, teacher, exam..."
+            placeholder="Search history"
             aria-label="Search watch history"
-            className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-9 text-xs text-text-primary placeholder:text-text-muted focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
+            className="h-9 pl-9 text-sm"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
               aria-label="Clear history search"
-              className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-bg-hover hover:text-text-primary"
+              className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-bg-hover hover:text-text-primary"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
-        <select
+        <Select
           value={subject}
           onChange={(event) => setSubject(event.target.value)}
           aria-label="Filter history by subject"
-          className="h-9 rounded-lg border border-border-subtle bg-bg-base px-2.5 text-xs text-text-primary focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
+          className="h-9 w-auto shrink-0 text-xs sm:min-w-36"
         >
-          <option value="">All Subjects</option>
+          <option value="">All subjects</option>
           {subjectOptions.map((option) => (
             <option key={option} value={option}>
               {option}
             </option>
           ))}
-        </select>
+        </Select>
       </section>
 
       {historyQuery.isError && (
-        <div className="mt-4 rounded-xl border border-status-danger/40 bg-status-danger/10 px-4 py-3 text-sm text-status-danger">
+        <div className="mt-4 border-b border-status-danger/30 pb-3 text-sm text-status-danger">
           {historyQuery.error instanceof Error
             ? historyQuery.error.message
             : 'Unable to load watch history.'}
@@ -162,22 +149,27 @@ export function HistoryPage() {
       )}
 
       {historyQuery.isLoading && (
-        <div className="mt-5 space-y-3">
+        <div className="mt-4">
           {[0, 1, 2, 3].map((index) => (
             <div
               key={index}
-              className="h-[92px] animate-pulse rounded-xl border border-border-subtle bg-bg-surface"
-            />
+              className="flex gap-4 border-b border-[var(--border-subtle)] py-3"
+            >
+              <div className="aspect-video w-32 shrink-0 animate-pulse rounded-lg bg-bg-surface sm:w-40" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-3/4 animate-pulse rounded bg-bg-elevated" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-bg-elevated" />
+                <div className="h-3 w-1/3 animate-pulse rounded bg-bg-elevated" />
+              </div>
+            </div>
           ))}
         </div>
       )}
 
       {!historyQuery.isLoading && !historyQuery.isError && totalItems === 0 && (
-        <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-bg-surface px-6 py-14 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-bg-elevated text-text-secondary">
-            <History className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <h2 className="mt-4 text-base font-semibold text-text-primary">
+        <div className="flex flex-col items-center justify-center py-16 text-center">
+          <History className="h-6 w-6 text-text-muted" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-semibold text-text-primary">
             {hasFilters ? 'No history entries match' : 'No watch history yet'}
           </h2>
           <p className="mt-1 max-w-sm text-sm text-text-secondary">
@@ -188,9 +180,9 @@ export function HistoryPage() {
           {!hasFilters && (
             <Link
               to="/courses"
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
+              className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-accent-primary px-3.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
             >
-              Browse Courses
+              Browse courses
             </Link>
           )}
         </div>
@@ -198,18 +190,16 @@ export function HistoryPage() {
 
       {groups.map((group) => (
         <section key={group.label} className="mt-6">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-            {group.label}
-          </h2>
-          <div className="mt-2 divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-bg-surface">
+          <h2 className="text-sm font-medium text-text-primary">{group.label}</h2>
+          <div className="mt-2 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
             {group.items.map((item) => (
               <div
                 key={item.id}
-                className="group flex items-center gap-3 p-3 transition-colors hover:bg-bg-hover/50"
+                className="group flex items-start gap-3 py-3 transition-colors hover:bg-bg-elevated/30 sm:gap-4"
               >
                 <Link
                   to={`/watch/${item.videoId}`}
-                  className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-bg-elevated sm:w-36"
+                  className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-bg-elevated sm:w-40"
                   aria-label={`Resume ${item.video.title}`}
                 >
                   <img
@@ -229,15 +219,15 @@ export function HistoryPage() {
                     {formatTime(item.video.durationSec)}
                   </span>
                   {!item.isCompleted && item.progressPercent > 0 && (
-                    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/60">
+                    <div className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
                       <div
-                        className="h-full bg-status-danger"
+                        className="h-full bg-status-progress"
                         style={{ width: `${Math.min(100, item.progressPercent)}%` }}
                       />
                     </div>
                   )}
                   {item.isCompleted && (
-                    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-status-complete" />
+                    <div className="absolute inset-x-0 bottom-0 h-1 bg-status-complete" />
                   )}
                 </Link>
 
@@ -252,23 +242,17 @@ export function HistoryPage() {
                   <p className="mt-1 truncate text-xs text-text-secondary">
                     {item.playlist.title} · {item.playlist.subject}
                   </p>
-                  <p className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-text-muted">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock3 className="h-3 w-3" aria-hidden="true" />
-                      {item.isCompleted ? (
-                        <span className="inline-flex items-center gap-1 text-status-complete">
-                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                          Completed
-                        </span>
-                      ) : item.positionSec > 1 ? (
-                        <span className="font-mono tabular-nums">
-                          Resumed at {formatTime(item.positionSec)}
-                        </span>
-                      ) : (
-                        'Started'
-                      )}
-                    </span>
-                    <span className="text-border-subtle">•</span>
+                  <p className="mt-1 truncate text-xs text-text-muted">
+                    {item.isCompleted ? (
+                      <span className="text-status-complete">Completed</span>
+                    ) : item.positionSec > 1 ? (
+                      <span className="font-mono tabular-nums">
+                        Resumed at {formatTime(item.positionSec)}
+                      </span>
+                    ) : (
+                      'Started'
+                    )}
+                    <span aria-hidden="true"> · </span>
                     <span className="font-mono tabular-nums">
                       {formatWatchedTime(item.watchedAt)}
                     </span>
@@ -281,9 +265,9 @@ export function HistoryPage() {
                   disabled={deleteItem.isPending}
                   aria-label={`Delete history entry for ${item.video.title}`}
                   title="Remove from history"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-status-danger/10 hover:text-status-danger disabled:opacity-50"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted opacity-100 transition-opacity hover:bg-bg-hover hover:text-status-danger focus-visible:opacity-100 disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100"
                 >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -292,18 +276,15 @@ export function HistoryPage() {
       ))}
 
       {historyQuery.hasNextPage && (
-        <div className="mt-5 flex justify-center">
-          <button
-            type="button"
+        <div className="mt-6 flex justify-center">
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => void historyQuery.fetchNextPage()}
-            disabled={historyQuery.isFetchingNextPage}
-            className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-4 py-2 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-60"
+            loading={historyQuery.isFetchingNextPage}
           >
-            {historyQuery.isFetchingNextPage && (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            )}
-            Load More
-          </button>
+            Load more
+          </Button>
         </div>
       )}
 

@@ -12,20 +12,16 @@ export function RemainingTimeBadge({
   const safeSpeed = preferredSpeed > 0 ? preferredSpeed : 1;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] text-text-secondary">
-      <span className="font-mono tabular-nums">
-        {formatDurationShort(remainingSec)} left at 1x
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-[11px] tabular-nums text-text-secondary">
+      <span>{formatDurationShort(remainingSec)} left at 1x</span>
+      <span className="text-text-muted" aria-hidden="true">
+        ·
       </span>
-      <span className="text-border-subtle" aria-hidden="true">
-        |
+      <span>{formatDurationShort(remainingSec / 2)} at 2x</span>
+      <span className="text-text-muted" aria-hidden="true">
+        ·
       </span>
-      <span className="font-mono tabular-nums">
-        {formatDurationShort(remainingSec / 2)} at 2x
-      </span>
-      <span
-        className="inline-flex items-center gap-1 rounded-full border border-accent-primary/30 bg-accent-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-accent-primary"
-        title={`Remaining at playlist speed ${formatSpeed(safeSpeed)}`}
-      >
+      <span title={`Remaining at playlist speed ${formatSpeed(safeSpeed)}`}>
         {formatSpeed(safeSpeed)} · {formatDurationShort(remainingSec / safeSpeed)}
       </span>
     </div>

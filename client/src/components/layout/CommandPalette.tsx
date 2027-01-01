@@ -251,7 +251,7 @@ export function CommandPalette() {
             return (
               <div key={item.key}>
                 {showHeader && (
-                  <p className="px-2.5 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted first:pt-1">
+                  <p className="px-2.5 pb-1 pt-3 text-xs font-medium text-text-muted first:pt-1">
                     {item.group}
                   </p>
                 )}

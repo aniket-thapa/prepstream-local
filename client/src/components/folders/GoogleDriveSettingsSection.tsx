@@ -8,9 +8,7 @@ import {
   Cloud,
   Copy,
   Loader2,
-  Plug,
   RefreshCw,
-  Trash2,
   Unplug,
   X,
 } from 'lucide-react';
@@ -23,7 +21,10 @@ import {
   useSaveGdriveConfig,
 } from '../../api/hooks';
 import type { GoogleDriveAccountDto } from '../../api/types';
+import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DropdownMenu } from '../ui/DropdownMenu';
+import { Input } from '../ui/Input';
 import { DriveFolderBrowserModal } from './DriveFolderBrowserModal';
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -50,7 +51,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export function GoogleDriveSettingsSection() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [setupOpen, setSetupOpen] = useState(true);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -75,8 +76,8 @@ export function GoogleDriveSettingsSection() {
   const authPending = saveConfig.isPending || authUrl.isPending;
 
   useEffect(() => {
-    if (config && !config.configured) {
-      setSetupOpen(true);
+    if (config) {
+      setSetupOpen(!config.configured);
     }
   }, [config?.configured]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -176,21 +177,12 @@ export function GoogleDriveSettingsSection() {
     authError ?? (authUrl.error instanceof Error ? authUrl.error.message : null);
 
   return (
-    <section className="mt-8 rounded-xl border border-border-subtle bg-bg-surface p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-            <Cloud className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-text-primary">Google Drive (Optional)</h2>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-text-secondary">
-              Connect read-only access to browse and sync only the specific Drive folders you
-              choose. Local folders keep working offline and no Drive files are ever modified.
-            </p>
-          </div>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-bg-elevated px-2.5 py-1 text-[11px] font-medium text-text-secondary">
+    <section aria-label="Google Drive">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-text-secondary">
+          Read-only access to selected Drive folders. Local folders keep working offline.
+        </p>
+        <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
               config?.configured ? 'bg-status-complete' : 'bg-text-muted'
@@ -203,10 +195,8 @@ export function GoogleDriveSettingsSection() {
 
       {callbackNotice && (
         <div
-          className={`mt-4 flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5 text-xs ${
-            callbackNotice === 'connected'
-              ? 'border-status-complete/40 bg-status-complete/10 text-status-complete'
-              : 'border-status-danger/40 bg-status-danger/10 text-status-danger'
+          className={`mt-4 flex items-start justify-between gap-3 text-xs ${
+            callbackNotice === 'connected' ? 'text-status-complete' : 'text-status-danger'
           }`}
         >
           <span className="flex items-start gap-2">
@@ -230,38 +220,52 @@ export function GoogleDriveSettingsSection() {
         </div>
       )}
 
-      <div className="mt-4 rounded-xl border border-border-subtle bg-bg-base/50">
-        <button
-          type="button"
-          onClick={() => setSetupOpen((value) => !value)}
-          aria-expanded={setupOpen}
-          className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left"
-        >
-          <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text-primary">
+      <div className="mt-4 border-y border-[var(--border-subtle)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <button
+            type="button"
+            onClick={() => setSetupOpen((value) => !value)}
+            aria-expanded={setupOpen}
+            className="inline-flex items-center gap-2 text-sm font-medium text-text-primary"
+          >
             {setupOpen ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
             ) : (
               <ChevronRight className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
             )}
-            OAuth Setup
-          </span>
-          <span className="truncate font-mono text-[11px] text-text-muted">
-            {config?.clientIdMasked ? `Client ID: ${config.clientIdMasked}` : 'Client ID not saved'}
-          </span>
-        </button>
+            OAuth setup
+          </button>
+          <div className="flex min-w-0 items-center gap-3">
+            {config?.configured && (
+              <span className="truncate font-mono text-[11px] text-text-muted">
+                {config.clientIdMasked || 'Client ID saved'}
+              </span>
+            )}
+            {config?.configured && !setupOpen && (
+              <button
+                type="button"
+                onClick={() => setSetupOpen(true)}
+                className="shrink-0 text-xs font-medium text-accent-primary transition-colors hover:text-accent-hover"
+              >
+                Edit credentials
+              </button>
+            )}
+          </div>
+        </div>
 
         {setupOpen && (
-          <div className="space-y-3.5 border-t border-border-subtle px-3.5 py-3.5">
+          <div className="space-y-4 border-t border-[var(--border-subtle)] py-4">
             <div>
-              <p className="text-xs font-medium text-text-secondary">Authorized Redirect URI</p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-2">
+              <p className="text-xs font-medium text-text-secondary">Authorized redirect URI</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-bg-surface px-3 py-2">
                 <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-text-primary">
                   {redirectUri}
                 </code>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => void handleCopyRedirect()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border-subtle bg-bg-elevated px-2 py-1 text-[11px] font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+                  className="h-7 px-2 text-[11px]"
                 >
                   {copyState === 'copied' ? (
                     <Check className="h-3 w-3 text-status-complete" aria-hidden="true" />
@@ -269,11 +273,11 @@ export function GoogleDriveSettingsSection() {
                     <Copy className="h-3 w-3" aria-hidden="true" />
                   )}
                   {copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
-                </button>
+                </Button>
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-text-muted">
-                Add this exact URI to your Google Cloud OAuth 2.0 Web application client, then
-                paste its Client ID and Client Secret below.
+                Add this exact URI to your Google Cloud OAuth 2.0 Web application client, then paste
+                its Client ID and Client Secret below.
               </p>
             </div>
 
@@ -285,7 +289,7 @@ export function GoogleDriveSettingsSection() {
                 >
                   Client ID
                 </label>
-                <input
+                <Input
                   id="gdrive-client-id"
                   type="text"
                   value={clientId}
@@ -297,7 +301,7 @@ export function GoogleDriveSettingsSection() {
                       ? `Saved: ${config.clientIdMasked}`
                       : 'Google OAuth Client ID'
                   }
-                  className="mt-1.5 w-full rounded-lg border border-border-subtle bg-bg-surface px-3 py-2 font-mono text-xs text-text-primary placeholder:text-text-muted focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
+                  className="mt-1.5 h-9 font-mono text-xs"
                 />
               </div>
               <div>
@@ -307,32 +311,29 @@ export function GoogleDriveSettingsSection() {
                 >
                   Client Secret
                 </label>
-                <input
+                <Input
                   id="gdrive-client-secret"
                   type="password"
                   value={clientSecret}
                   onChange={(event) => setClientSecret(event.target.value)}
                   autoComplete="new-password"
-                  placeholder={config?.configured ? 'Saved (enter to replace)' : 'Google OAuth Client Secret'}
-                  className="mt-1.5 w-full rounded-lg border border-border-subtle bg-bg-surface px-3 py-2 font-mono text-xs text-text-primary placeholder:text-text-muted focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/30"
+                  placeholder={
+                    config?.configured ? 'Saved (enter to replace)' : 'Google OAuth Client Secret'
+                  }
+                  className="mt-1.5 h-9 font-mono text-xs"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                size="sm"
+                variant="primary"
                 onClick={handleConnect}
-                disabled={authPending}
-                className="inline-flex items-center gap-2 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+                loading={authPending}
               >
-                {authPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Plug className="h-4 w-4" aria-hidden="true" />
-                )}
                 Connect Google Drive
-              </button>
+              </Button>
               {config?.configured && (
                 <span className="text-[11px] text-text-muted">
                   Leave both fields blank to use saved credentials.
@@ -341,163 +342,144 @@ export function GoogleDriveSettingsSection() {
             </div>
 
             {configQuery.isError && (
-              <p className="rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+              <p className="text-xs text-status-danger">
                 {configQuery.error instanceof Error
                   ? configQuery.error.message
                   : 'Unable to load Google Drive configuration.'}
               </p>
             )}
-            {displayedError && (
-              <p className="rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
-                {displayedError}
-              </p>
-            )}
+            {displayedError && <p className="text-xs text-status-danger">{displayedError}</p>}
           </div>
         )}
       </div>
 
-      <div className="mt-5">
+      <div className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-text-primary">Connected Accounts</h3>
-            <p className="mt-0.5 text-[11px] text-text-secondary">
-              Tokens stay on this machine and are never returned by the API.
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-text-primary">Connected accounts</h2>
           {accountsQuery.isFetching && (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-text-muted" aria-hidden="true" />
           )}
         </div>
+        <p className="mt-0.5 text-xs text-text-secondary">
+          Tokens stay on this machine and are never returned by the API.
+        </p>
 
-        <div className="mt-3 space-y-2.5">
+        <div className="mt-3">
           {accountsQuery.isLoading && (
-            <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-bg-base/40 p-3.5">
-              <div className="h-9 w-9 animate-pulse rounded-lg bg-bg-elevated" />
-              <div className="flex-1 space-y-2">
-                <div className="h-3.5 w-1/3 animate-pulse rounded bg-bg-elevated" />
-                <div className="h-3 w-1/2 animate-pulse rounded bg-bg-elevated" />
+            <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+              <div className="flex items-center gap-3 py-4">
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-1/3 animate-pulse rounded bg-bg-elevated" />
+                  <div className="h-3 w-1/2 animate-pulse rounded bg-bg-elevated" />
+                </div>
               </div>
             </div>
           )}
 
           {accountsQuery.isError && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-y border-status-danger/30 py-3 text-xs text-status-danger">
               <span>
                 {accountsQuery.error instanceof Error
                   ? accountsQuery.error.message
                   : 'Unable to load Google Drive accounts.'}
               </span>
-              <button
-                type="button"
-                onClick={() => void accountsQuery.refetch()}
-                className="rounded-md border border-status-danger/40 px-2.5 py-1 font-medium hover:bg-status-danger/15"
-              >
+              <Button size="sm" variant="secondary" onClick={() => void accountsQuery.refetch()}>
                 Retry
-              </button>
+              </Button>
             </div>
           )}
 
           {!accountsQuery.isLoading && !accountsQuery.isError && accounts.length === 0 && (
-            <div className="rounded-xl border border-dashed border-border-subtle bg-bg-base/40 px-4 py-6 text-center">
-              <p className="text-sm font-medium text-text-secondary">
-                No Google Drive account connected
-              </p>
-              <p className="mt-1 text-xs text-text-muted">
-                Local study remains 100% offline. Connect Drive only if you want to stream selected
-                cloud folders.
-              </p>
-            </div>
+            <p className="border-y border-[var(--border-subtle)] py-8 text-center text-sm text-text-secondary">
+              No Google Drive account connected.
+            </p>
           )}
 
-          {accounts.map((account) => (
-            <article
-              key={account.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-bg-base/40 p-3.5"
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-bg-elevated text-accent-primary">
-                  <Cloud className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-sm font-semibold text-text-primary">
-                      {account.displayName || account.email}
-                    </p>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                        account.isConnected
-                          ? 'bg-status-complete/10 text-status-complete'
-                          : 'bg-status-warning/10 text-status-warning'
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          account.isConnected ? 'bg-status-complete' : 'bg-status-warning'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      {account.isConnected ? 'Connected' : 'Reconnect Required'}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate font-mono text-xs text-text-secondary">
-                    {account.email}
-                  </p>
-                  <p className="mt-1 text-[11px] text-text-muted">
-                    <span className="font-mono tabular-nums">{account.rootCount}</span>{' '}
-                    {account.rootCount === 1 ? 'Drive folder' : 'Drive folders'} registered
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {!account.isConnected ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthError(null);
-                      if (config?.configured) {
-                        requestAuthUrl();
-                      } else {
-                        setSetupOpen(true);
-                        setAuthError(
-                          'Re-enter your Google OAuth credentials above, then click Connect Google Drive.',
-                        );
-                      }
-                    }}
-                    disabled={authPending}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-status-warning/50 bg-status-warning/10 px-2.5 py-1.5 text-xs font-medium text-status-warning transition-colors hover:bg-status-warning/20 disabled:opacity-60"
-                  >
-                    {authPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    Reconnect Google Drive
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setBrowserAccount(account)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent-primary px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
-                  >
-                    <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                    Add Drive Folder
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    disconnectAccount.reset();
-                    setAccountToDisconnect(account);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:border-status-danger/50 hover:bg-status-danger/10 hover:text-status-danger"
+          {accounts.length > 0 && (
+            <ul className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+              {accounts.map((account) => (
+                <li
+                  key={account.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3.5"
                 >
-                  <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
-                  Disconnect
-                </button>
-              </div>
-            </article>
-          ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-medium text-text-primary">
+                        {account.displayName || account.email}
+                      </p>
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs ${
+                          account.isConnected ? 'text-status-complete' : 'text-status-warning'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            account.isConnected ? 'bg-status-complete' : 'bg-status-warning'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {account.isConnected ? 'Connected' : 'Reconnect required'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate font-mono text-xs text-text-secondary">
+                      {account.email}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-text-muted">
+                      <span className="font-mono tabular-nums">{account.rootCount}</span>{' '}
+                      {account.rootCount === 1 ? 'Drive folder' : 'Drive folders'} registered
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {!account.isConnected ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setAuthError(null);
+                          if (config?.configured) {
+                            requestAuthUrl();
+                          } else {
+                            setSetupOpen(true);
+                            setAuthError(
+                              'Re-enter your Google OAuth credentials above, then click Connect Google Drive.',
+                            );
+                          }
+                        }}
+                        loading={authPending}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Reconnect
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setBrowserAccount(account)}
+                      >
+                        <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add Drive folder
+                      </Button>
+                    )}
+                    <DropdownMenu
+                      ariaLabel={`Account actions for ${account.email}`}
+                      items={[
+                        {
+                          label: 'Disconnect',
+                          icon: Unplug,
+                          danger: true,
+                          onSelect: () => {
+                            disconnectAccount.reset();
+                            setAccountToDisconnect(account);
+                          },
+                        },
+                      ]}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 

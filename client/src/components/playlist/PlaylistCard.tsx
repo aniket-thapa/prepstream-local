@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
-import { BookOpen, Cloud, Loader2, Pencil, Pin, RefreshCw, WifiOff } from 'lucide-react';
+import { BookOpen, Cloud, Pencil, RefreshCw, WifiOff } from 'lucide-react';
 import { useSyncDrivePlaylist } from '../../api/hooks';
 import type { PlaylistSummary } from '../../api/types';
-import { formatDurationShort } from '../../utils/format';
-import { RemainingTimeBadge } from './RemainingTimeBadge';
+import { formatDurationShort, formatSpeed } from '../../utils/format';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 
 interface PlaylistCardProps {
   playlist: PlaylistSummary;
@@ -15,69 +15,92 @@ export function PlaylistCard({ playlist, onEdit }: PlaylistCardProps) {
   const isDrive = playlist.sourceType === 'GDRIVE';
   const syncingThis = syncDrivePlaylist.isPending && syncDrivePlaylist.variables === playlist.id;
   const initial = (playlist.subject || playlist.title || 'P').charAt(0).toUpperCase();
-  const isComplete =
-    playlist.videoCount > 0 && playlist.progressPercent >= 100;
-  const barColor =
-    isComplete || playlist.progressPercent >= 92
-      ? 'bg-status-complete'
-      : 'bg-status-danger';
+  const isComplete = playlist.videoCount > 0 && playlist.progressPercent >= 100;
+  const barColor = isComplete || playlist.progressPercent >= 92
+    ? 'bg-status-complete'
+    : 'bg-status-progress';
+  const target = playlist.thumbnailVideoId ? `/watch/${playlist.thumbnailVideoId}` : null;
+
+  const menuItems: DropdownMenuItem[] = [];
+  if (isDrive) {
+    menuItems.push({
+      label: syncingThis ? 'Syncing...' : 'Sync folder',
+      icon: RefreshCw,
+      onSelect: () => syncDrivePlaylist.mutate(playlist.id),
+      disabled: syncingThis,
+    });
+  }
+  if (onEdit) {
+    menuItems.push({
+      label: 'Edit details',
+      icon: Pencil,
+      onSelect: () => onEdit(playlist),
+    });
+  }
+
+  const remainingTitle = [
+    `${formatDurationShort(playlist.remainingSec)} left at 1x`,
+    `${formatDurationShort(playlist.remainingSec / 2)} at 2x`,
+    `${formatSpeed(playlist.preferredSpeed)} · ${formatDurationShort(playlist.remainingAtSpeedSec)}`,
+  ].join(' · ');
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-bg-surface transition-colors hover:border-bg-hover">
-      <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_30%_25%,var(--bg-hover),var(--bg-elevated)_55%,var(--bg-base))]">
-        {playlist.thumbnailVideoId ? (
+    <article className="group relative flex min-w-0 flex-col">
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-bg-surface">
+        {playlist.thumbnailVideoId && target ? (
           <Link
-            to={`/watch/${playlist.thumbnailVideoId}`}
+            to={target}
             aria-label={`Open ${playlist.title}`}
-            className="group/cover absolute inset-0 block"
+            className="absolute inset-0 block focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
           >
             <img
               src={`/api/stream/thumb/${playlist.thumbnailVideoId}`}
               alt=""
               loading="lazy"
-              className="h-full w-full object-cover transition-transform duration-300 group-hover/cover:scale-[1.03]"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
             />
-            <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/5 to-black/20" />
           </Link>
         ) : (
-          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border-subtle bg-bg-elevated/80 font-mono text-xl font-semibold text-text-secondary">
+          <Link
+            to={target ?? '/courses'}
+            aria-label={`Open ${playlist.title}`}
+            className="flex h-full w-full items-center justify-center text-lg font-semibold text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+          >
             {initial || <BookOpen className="h-6 w-6" aria-hidden="true" />}
-          </div>
+          </Link>
         )}
 
-        <div className="absolute left-2 top-2 flex items-center gap-1.5">
-          {isDrive && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-accent-primary/40 bg-black/70 px-2 py-0.5 text-[10px] font-medium text-accent-primary"
-              title="Google Drive playlist"
-            >
-              <Cloud className="h-3 w-3" aria-hidden="true" />
-              Cloud
-            </span>
-          )}
-          {!playlist.isOnline && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/40 bg-black/70 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+        <div className="pointer-events-none absolute left-2 top-2">
+          {!playlist.isOnline ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-medium text-status-warning">
               <WifiOff className="h-3 w-3" aria-hidden="true" />
-              Drive Offline
+              Offline
             </span>
-          )}
-          {playlist.isPinned && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-black/70 px-1.5 py-0.5 text-[10px] text-text-secondary"
-              title="Pinned playlist"
-            >
-              <Pin className="h-3 w-3" aria-hidden="true" />
-            </span>
+          ) : (
+            isDrive && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-medium text-text-secondary"
+                title="Google Drive playlist"
+              >
+                <Cloud className="h-3 w-3" aria-hidden="true" />
+                Cloud
+              </span>
+            )
           )}
         </div>
 
         {playlist.videoCount > 0 && (
-          <span className="absolute bottom-2 right-2 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-text-primary">
-            {formatDurationShort(playlist.totalDurationSec)}
+          <span
+            className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-text-primary"
+            title={remainingTitle}
+          >
+            {playlist.remainingSec <= 0
+              ? 'Completed'
+              : `${formatDurationShort(playlist.remainingSec)} left`}
           </span>
         )}
 
-        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/50">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/50">
           <div
             className={`h-full ${barColor} transition-[width]`}
             style={{ width: `${Math.min(100, Math.max(0, playlist.progressPercent))}%` }}
@@ -85,89 +108,49 @@ export function PlaylistCard({ playlist, onEdit }: PlaylistCardProps) {
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-2.5 p-3.5">
-        <div className="flex items-start gap-2">
-          <h3
-            className="min-w-0 flex-1 text-sm font-semibold leading-snug text-text-primary line-clamp-2"
-            title={playlist.title}
-          >
-            {playlist.thumbnailVideoId ? (
-              <Link
-                to={`/watch/${playlist.thumbnailVideoId}`}
-                className="transition-colors hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
-              >
-                {playlist.title}
-              </Link>
-            ) : (
-              playlist.title
-            )}
-          </h3>
-          {isDrive && (
-            <button
-              type="button"
-              onClick={() => syncDrivePlaylist.mutate(playlist.id)}
-              disabled={syncingThis}
-              aria-label={`Sync folder for ${playlist.title}`}
-              title="Sync Folder"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-hover hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary disabled:opacity-60"
+      {menuItems.length > 0 && (
+        <div className="absolute right-2 top-2 z-20 rounded-lg bg-black/70 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <DropdownMenu
+            items={menuItems}
+            ariaLabel={`Actions for ${playlist.title}`}
+          />
+        </div>
+      )}
+
+      <div className="mt-2.5 flex min-w-0 flex-1 flex-col">
+        <h3
+          className="text-[15px] font-medium leading-snug text-[#ECEEF2] line-clamp-2"
+          title={playlist.title}
+        >
+          {target ? (
+            <Link
+              to={target}
+              className="focus:outline-none focus-visible:underline"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${syncingThis ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-          )}
-          {onEdit && (
-            <button
-              type="button"
-              onClick={() => onEdit(playlist)}
-              aria-label={`Edit metadata for ${playlist.title}`}
-              title="Edit metadata"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-text-secondary">
-            {playlist.examTag}
-          </span>
-          <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-text-secondary">
-            {playlist.subject}
-          </span>
-          <span className="truncate text-[11px] text-text-muted">{playlist.teacher}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-secondary">
-          <span className="font-mono tabular-nums">
-            {playlist.completedCount} / {playlist.videoCount} lectures
-          </span>
-          <span className="text-border-subtle" aria-hidden="true">
-            •
-          </span>
-          <span className="font-mono tabular-nums">{playlist.progressPercent}%</span>
-        </div>
-
-        {isDrive && syncDrivePlaylist.isError && syncDrivePlaylist.variables === playlist.id && (
-          <p className="text-[11px] leading-snug text-status-warning">
-            {syncDrivePlaylist.error instanceof Error
-              ? syncDrivePlaylist.error.message
-              : 'Unable to sync Drive folder.'}
-          </p>
-        )}
-
-        <div className="mt-auto pt-0.5">
-          {playlist.videoCount > 0 ? (
-            <RemainingTimeBadge
-              remainingSec={playlist.remainingSec}
-              preferredSpeed={playlist.preferredSpeed}
-            />
+              {playlist.title}
+            </Link>
           ) : (
-            <span className="text-[11px] text-text-muted">No videos indexed yet</span>
+            playlist.title
           )}
-        </div>
+        </h3>
+
+        <p
+          className="mt-1 truncate text-xs text-text-secondary"
+          title={`${playlist.examTag} · ${playlist.subject} · ${playlist.teacher}`}
+        >
+          {playlist.subject} · {playlist.teacher} · {playlist.videoCount}{' '}
+          {playlist.videoCount === 1 ? 'lecture' : 'lectures'}
+        </p>
+
+        {isDrive &&
+          syncDrivePlaylist.isError &&
+          syncDrivePlaylist.variables === playlist.id && (
+            <p className="mt-1 text-[11px] leading-snug text-status-warning">
+              {syncDrivePlaylist.error instanceof Error
+                ? syncDrivePlaylist.error.message
+                : 'Unable to sync Drive folder.'}
+            </p>
+          )}
       </div>
     </article>
   );

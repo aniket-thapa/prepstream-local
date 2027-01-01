@@ -2,17 +2,19 @@
 
 :root {
   --bg-base: #0B0D10;
-  --bg-surface: #13161C;
-  --bg-elevated: #1B2029;
-  --bg-hover: #242B37;
-  --border-subtle: #252B36;
-  --text-primary: #F3F4F6;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
+  --bg-surface: #12151B;
+  --bg-elevated: #191D26;
+  --bg-hover: #222733;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #ECEEF2;
+  --text-secondary: #939AA6;
+  --text-muted: #636A75;
   --accent-primary: #3B82F6;
   --accent-hover: #60A5FA;
   --status-complete: #10B981;
   --status-warning: #F59E0B;
+  --status-progress: #E11D48;
   --status-danger: #EF4444;
   --tag-formula: #8B5CF6;
   --tag-doubt: #F97316;
@@ -25,6 +27,7 @@
   --color-bg-elevated: var(--bg-elevated);
   --color-bg-hover: var(--bg-hover);
   --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
   --color-text-primary: var(--text-primary);
   --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
@@ -32,6 +35,7 @@
   --color-accent-hover: var(--accent-hover);
   --color-status-complete: var(--status-complete);
   --color-status-warning: var(--status-warning);
+  --color-status-progress: var(--status-progress);
   --color-status-danger: var(--status-danger);
   --color-tag-formula: var(--tag-formula);
   --color-tag-doubt: var(--tag-doubt);
@@ -62,7 +66,11 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--border-subtle) transparent;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -75,8 +83,12 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: var(--border-subtle);
+  background-color: transparent;
   border-radius: 9999px;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
 }
 
 ::selection {
@@ -86,7 +98,8 @@ body {
 
 button,
 a,
-input {
+input,
+select {
   -webkit-tap-highlight-color: transparent;
 }
 

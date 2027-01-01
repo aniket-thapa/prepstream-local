@@ -1,45 +1,5 @@
-import {
-  BarChart3,
-  CheckCircle2,
-  Clock3,
-  Flame,
-  Target,
-  TrendingUp,
-  Zap,
-} from 'lucide-react';
 import { useAnalytics } from '../api/hooks';
 import { formatDurationShort } from '../utils/format';
-
-function GoalRing({ percent }: { percent: number }) {
-  const clamped = Math.min(100, Math.max(0, percent));
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - clamped / 100);
-  return (
-    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 110 110" className="h-24 w-24 -rotate-90">
-        <circle cx="55" cy="55" r={radius} fill="none" stroke="var(--bg-hover)" strokeWidth="10" />
-        <circle
-          cx="55"
-          cy="55"
-          r={radius}
-          fill="none"
-          stroke={clamped >= 100 ? 'var(--status-complete)' : 'var(--accent-primary)'}
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-        />
-      </svg>
-      <div className="absolute text-center">
-        <p className="font-mono text-xl font-semibold tabular-nums text-text-primary">
-          {Math.round(clamped)}%
-        </p>
-        <p className="text-[10px] uppercase tracking-wider text-text-muted">Goal</p>
-      </div>
-    </div>
-  );
-}
 
 const HEATMAP_COLORS = [
   'var(--bg-hover)',
@@ -67,21 +27,25 @@ export function AnalyticsPage() {
 
   if (analyticsQuery.isLoading) {
     return (
-      <div className="mx-auto max-w-6xl">
-        <div className="h-8 w-40 animate-pulse rounded bg-bg-elevated" />
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          {[0, 1, 2, 3, 4].map((index) => (
-            <div key={index} className="h-32 animate-pulse rounded-xl bg-bg-surface" />
+      <div className="mx-auto max-w-5xl">
+        <div className="h-6 w-40 animate-pulse rounded bg-bg-elevated" />
+        <div className="mt-5 grid grid-cols-2 gap-4 border-y border-[var(--border-subtle)] py-5 md:grid-cols-4">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="space-y-2">
+              <div className="h-3 w-20 animate-pulse rounded bg-bg-elevated" />
+              <div className="h-7 w-24 animate-pulse rounded bg-bg-elevated" />
+              <div className="h-3 w-28 animate-pulse rounded bg-bg-elevated" />
+            </div>
           ))}
         </div>
-        <div className="mt-5 h-48 animate-pulse rounded-xl bg-bg-surface" />
+        <div className="mt-8 h-40 animate-pulse rounded-lg bg-bg-surface" />
       </div>
     );
   }
 
   if (analyticsQuery.isError || !data) {
     return (
-      <div className="mx-auto max-w-xl rounded-xl border border-status-danger/40 bg-status-danger/10 px-4 py-3 text-sm text-status-danger">
+      <div className="mx-auto max-w-xl rounded-lg border border-status-danger/40 bg-status-danger/10 px-4 py-3 text-sm text-status-danger">
         {analyticsQuery.error instanceof Error
           ? analyticsQuery.error.message
           : 'Unable to load study analytics.'}
@@ -93,40 +57,54 @@ export function AnalyticsPage() {
   const remainingToday = Math.max(0, goalSecs - data.todayStudySec);
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
-          Study Analytics
-        </h1>
-        <p className="mt-1 text-sm text-text-secondary">
-          Wall-clock study consistency, streaks, and subject balance across your local profile.
+    <div className="mx-auto max-w-5xl">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.015em] text-text-primary">
+            Analytics
+          </h1>
+          <p className="mt-1 text-sm text-text-secondary">
+            Study consistency, streaks, and subject balance for your profile.
+          </p>
+        </div>
+        <p className="text-xs text-text-secondary">
+          <span className="font-mono tabular-nums text-text-primary">
+            {data.totalCompletedVideos}
+          </span>{' '}
+          lectures completed
         </p>
       </header>
 
-      <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-              <Target className="h-3.5 w-3.5" aria-hidden="true" />
-              Today
-            </p>
-            <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
-              {formatDurationShort(data.todayStudySec)}
-            </p>
-            <p className="mt-1 font-mono text-[11px] tabular-nums text-text-secondary">
-              {remainingToday > 0
-                ? `${formatDurationShort(remainingToday)} left of ${formatDurationShort(goalSecs)}`
-                : 'Daily goal reached'}
-            </p>
+      <section
+        aria-label="Study summary"
+        className="mt-5 grid grid-cols-2 border-y border-[var(--border-subtle)] md:grid-cols-4"
+      >
+        <div className="py-4 md:pr-5">
+          <p className="text-xs text-text-secondary">Today</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
+            {formatDurationShort(data.todayStudySec)}
+          </p>
+          <p className="mt-1 text-[11px] text-text-secondary">
+            <span className="font-mono tabular-nums">{data.todayGoalPercent}%</span> of{' '}
+            <span className="font-mono tabular-nums">{formatDurationShort(goalSecs)}</span> goal
+          </p>
+          <div className="mt-2 h-1 w-full max-w-44 overflow-hidden rounded-full bg-bg-elevated">
+            <div
+              className={`h-full rounded-full ${
+                data.todayGoalPercent >= 100 ? 'bg-status-complete' : 'bg-accent-primary'
+              }`}
+              style={{ width: `${Math.min(100, Math.max(0, data.todayGoalPercent))}%` }}
+            />
           </div>
-          <GoalRing percent={data.todayGoalPercent} />
+          <p className="mt-1.5 font-mono text-[11px] tabular-nums text-text-muted">
+            {remainingToday > 0
+              ? `${formatDurationShort(remainingToday)} left`
+              : 'Daily goal reached'}
+          </p>
         </div>
 
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-            <Flame className="h-3.5 w-3.5 text-status-warning" aria-hidden="true" />
-            Current Streak
-          </p>
+        <div className="border-[var(--border-subtle)] py-4 md:border-l md:px-5">
+          <p className="text-xs text-text-secondary">Streak</p>
           <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
             {data.currentStreak}{' '}
             <span className="text-sm font-normal text-text-secondary">
@@ -134,17 +112,14 @@ export function AnalyticsPage() {
             </span>
           </p>
           <p className="mt-1 text-[11px] text-text-secondary">
-            Longest streak:{' '}
+            Longest{' '}
             <span className="font-mono tabular-nums">{data.longestStreak}</span>{' '}
             {data.longestStreak === 1 ? 'day' : 'days'}
           </p>
         </div>
 
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-            <TrendingUp className="h-3.5 w-3.5 text-accent-primary" aria-hidden="true" />
-            Total Studied
-          </p>
+        <div className="border-t border-[var(--border-subtle)] py-4 md:border-l md:border-t-0 md:px-5">
+          <p className="text-xs text-text-secondary">Total studied</p>
           <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
             {formatDurationShort(data.totalStudySec)}
           </p>
@@ -153,40 +128,26 @@ export function AnalyticsPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-            <CheckCircle2 className="h-3.5 w-3.5 text-status-complete" aria-hidden="true" />
-            Lectures Completed
-          </p>
+        <div className="border-l border-t border-[var(--border-subtle)] py-4 md:border-t-0 md:pl-5">
+          <p className="text-xs text-text-secondary">Silence saved</p>
           <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
-            {data.totalCompletedVideos}
-          </p>
-          <p className="mt-1 text-[11px] text-text-secondary">Marked complete across all courses</p>
-        </div>
-
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-            <Zap className="h-3.5 w-3.5 text-status-complete" aria-hidden="true" />
-            Time Saved by Skip Silence
-          </p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-text-primary">
-            {formatDurationShort(data.totalSilenceSavedSecs)}{' '}
-            <span className="text-sm font-normal text-text-secondary">saved</span>
+            {formatDurationShort(data.totalSilenceSavedSecs)}
           </p>
           <p className="mt-1 font-mono text-[11px] tabular-nums text-text-secondary">
-            Today: {formatDurationShort(data.todaySilenceSavedSecs)} saved
+            Today {formatDurationShort(data.todaySilenceSavedSecs)}
           </p>
         </div>
       </section>
 
-      <section className="mt-5 rounded-xl border border-border-subtle bg-bg-surface p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section
+        aria-label="90-day study consistency"
+        className="mt-8 border-b border-[var(--border-subtle)] pb-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-text-primary">
-              90-Day Study Consistency
-            </h2>
+            <h2 className="text-sm font-medium text-text-primary">90-day consistency</h2>
             <p className="mt-0.5 text-xs text-text-secondary">
-              Each square is one local day; greener means more wall-clock study time.
+              Each square is one local day; stronger green means more study time.
             </p>
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-text-muted">
@@ -194,7 +155,7 @@ export function AnalyticsPage() {
             {HEATMAP_COLORS.map((color, index) => (
               <span
                 key={index}
-                className="h-3 w-3 rounded-[3px]"
+                className="h-3 w-3 rounded-sm"
                 style={{ backgroundColor: color }}
               />
             ))}
@@ -210,9 +171,9 @@ export function AnalyticsPage() {
             {data.heatmap.map((day) => (
               <div
                 key={day.date}
-                title={`${formatHeatmapDate(day.date)} — ${day.minutes} min`}
+                title={`${formatHeatmapDate(day.date)} · ${day.minutes} min`}
                 aria-label={`${day.date}: ${day.minutes} minutes studied`}
-                className="h-3.5 w-3.5 rounded-[3px] border border-black/10"
+                className="h-3.5 w-3.5 rounded-sm border border-black/10"
                 style={{
                   backgroundColor: HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))],
                 }}
@@ -221,24 +182,18 @@ export function AnalyticsPage() {
           </div>
         </div>
         <p className="mt-2 font-mono text-[10px] tabular-nums text-text-muted">
-          {data.heatmap[0]?.date} → {data.heatmap[data.heatmap.length - 1]?.date}
+          {data.heatmap[0]?.date} to {data.heatmap[data.heatmap.length - 1]?.date}
         </p>
       </section>
 
-      <section className="mt-5 rounded-xl border border-border-subtle bg-bg-surface p-4 sm:p-5">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="h-4 w-4 text-accent-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-text-primary">Subject-Wise Hours</h2>
-        </div>
+      <section aria-label="Subject-wise hours" className="mt-8">
+        <h2 className="text-sm font-medium text-text-primary">Subject hours</h2>
         {data.subjects.length === 0 ? (
-          <div className="mt-4 flex flex-col items-center py-8 text-center">
-            <Clock3 className="h-6 w-6 text-text-muted" aria-hidden="true" />
-            <p className="mt-2 text-sm text-text-secondary">
-              No study time logged yet. Play a lecture for a few seconds to start tracking.
-            </p>
-          </div>
+          <p className="mt-3 text-sm text-text-secondary">
+            No study time logged yet. Play a lecture for a few seconds to start tracking.
+          </p>
         ) : (
-          <div className="mt-4 space-y-3.5">
+          <div className="mt-4 space-y-4">
             {data.subjects.map((entry) => (
               <div key={entry.subject}>
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -248,7 +203,7 @@ export function AnalyticsPage() {
                     <span className="text-text-muted">· {entry.percent}%</span>
                   </span>
                 </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-bg-elevated">
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-bg-elevated">
                   <div
                     className="h-full rounded-full bg-accent-primary transition-[width]"
                     style={{ width: `${Math.max(2, Math.min(100, entry.percent))}%` }}

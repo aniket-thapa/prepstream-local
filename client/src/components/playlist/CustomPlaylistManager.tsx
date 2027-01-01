@@ -104,9 +104,7 @@ export function CustomPlaylistManager() {
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="rounded-xl border border-border-subtle bg-bg-surface p-3">
           <div className="flex items-center justify-between gap-2 px-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-              Virtual Playlists
-            </p>
+            <p className="text-xs font-medium text-text-secondary">Virtual playlists</p>
             <button
               type="button"
               onClick={() => setCreating((value) => !value)}

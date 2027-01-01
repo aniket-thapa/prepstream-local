@@ -50,6 +50,7 @@ export interface CustomVideoPlayerHandle {
   getCurrentTime: () => number;
   play: () => void;
   pause: () => void;
+  openShortcuts: () => void;
 }
 
 export interface PlayerNoteMarker {
@@ -198,7 +199,7 @@ function RippleContent({ ripple }: { ripple: RippleState }) {
     case 'fullscreen':
       return <Maximize className="h-7 w-7" aria-hidden="true" />;
     case 'theater':
-      return <span className="text-[10px] font-semibold uppercase tracking-wider">Theater</span>;
+      return <span className="text-[10px] font-semibold">Theater</span>;
     case 'pip':
       return (
         <>
@@ -789,6 +790,9 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
         },
         pause: () => {
           videoRef.current?.pause();
+        },
+        openShortcuts: () => {
+          setShortcutsOpen(true);
         },
       }),
       [computeVirtualTime, seekTo],
@@ -1757,13 +1761,13 @@ export const CustomVideoPlayer = forwardRef<CustomVideoPlayerHandle, CustomVideo
                     <p className="text-[11px] font-medium leading-snug text-accent-primary line-clamp-2">
                       Up Next • {nextVideo.topicTitle} — {nextVideo.title}
                     </p>
-                    <p className="mt-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                    <p className="mt-1 text-[10px] font-medium text-text-muted">
                       Auto-playing in {remainingToNext}s
                     </p>
                   </>
                 ) : (
                   <>
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                    <p className="text-[11px] font-medium text-text-muted">
                       Up next in {remainingToNext}s
                     </p>
                     <p className="mt-1 text-sm font-semibold leading-snug text-text-primary line-clamp-2">

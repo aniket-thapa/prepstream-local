@@ -96,7 +96,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
         <div className="grid gap-6 overflow-y-auto px-5 py-5 sm:grid-cols-2">
           {GROUPS.map((group) => (
             <section key={group.title}>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              <h3 className="text-xs font-medium text-text-secondary">
                 {group.title}
               </h3>
               <ul className="mt-3 space-y-2.5">

@@ -320,9 +320,7 @@ export function ServerFolderBrowserModal({ open, onClose }: ServerFolderBrowserM
           <form onSubmit={handleAddSubmit} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <div className="rounded-lg border border-border-subtle bg-bg-surface px-3 py-2.5">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                  Selected folder
-                </p>
+                <p className="text-xs font-medium text-text-secondary">Selected folder</p>
                 <p className="mt-1 break-all font-mono text-xs text-text-primary">
                   {selectedPath}
                 </p>

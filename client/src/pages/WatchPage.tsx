@@ -9,17 +9,17 @@ import {
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  BookmarkPlus,
   CheckCircle2,
   Circle,
   Cloud,
   ExternalLink,
   FileText,
-  Gauge,
-  ListPlus,
+  Keyboard,
   Loader2,
   MonitorPlay,
   PanelRight,
-  Plus,
+  RefreshCw,
   StickyNote,
   Trash2,
   WifiOff,
@@ -32,6 +32,7 @@ import {
   useOptimizeVideo,
   usePlaylist,
   useProfiles,
+  useSyncDrivePlaylist,
   useToggleComplete,
   useUpdatePlaylist,
   useUpdateProfile,
@@ -50,11 +51,15 @@ import type {
   SilenceSettingsView,
 } from '../components/player/DynamicSpeedPopover';
 import { PlaylistQueuePanel } from '../components/playlist/PlaylistQueuePanel';
+import { Button } from '../components/ui/Button';
+import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMenu';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Tabs, type TabItem } from '../components/ui/Tabs';
 import { usePlayerStore } from '../store/playerStore';
-import { formatBytes, formatSpeed, formatTime } from '../utils/format';
+import { formatBytes, formatTime } from '../utils/format';
 import { noteTagMeta } from '../utils/noteTags';
 
-type WatchTab = 'notes' | 'pdfs' | 'overview';
+type WatchTab = 'notes' | 'pdfs' | 'details';
 
 function DocumentPreview({
   doc,
@@ -121,6 +126,7 @@ export function WatchPage() {
   const optimize = useOptimizeVideo();
   const toggleComplete = useToggleComplete();
   const deleteNote = useDeleteNote();
+  const syncDrivePlaylist = useSyncDrivePlaylist();
 
   const playerRef = useRef<CustomVideoPlayerHandle>(null);
   const speedSaveTimerRef = useRef<number | null>(null);
@@ -541,17 +547,21 @@ export function WatchPage() {
     });
   }, [optimize, video]);
 
+  const handleOpenShortcuts = useCallback(() => {
+    playerRef.current?.openShortcuts();
+  }, []);
+
   if (videoQuery.isLoading || (video && playlistQuery.isLoading)) {
     return (
-      <div className="mx-auto w-full max-w-[1400px]">
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="w-full">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
           <div className="min-w-0">
             <div className="aspect-video w-full animate-pulse rounded-xl bg-bg-elevated" />
             <div className="mt-4 h-6 w-3/4 animate-pulse rounded bg-bg-elevated" />
             <div className="mt-2 h-4 w-1/2 animate-pulse rounded bg-bg-elevated" />
             <div className="mt-5 h-56 w-full animate-pulse rounded-xl bg-bg-surface" />
           </div>
-          <div className="hidden h-[520px] animate-pulse rounded-xl bg-bg-surface xl:block" />
+          <div className="hidden h-[520px] animate-pulse rounded-xl bg-bg-surface lg:block" />
         </div>
       </div>
     );
@@ -559,8 +569,8 @@ export function WatchPage() {
 
   if (videoQuery.isError || !video) {
     return (
-      <div className="mx-auto flex max-w-xl flex-col items-center justify-center rounded-xl border border-border-subtle bg-bg-surface px-6 py-16 text-center">
-        <AlertTriangle className="h-8 w-8 text-status-warning" aria-hidden="true" />
+      <div className="flex flex-col items-center justify-center py-16 text-center">
+        <AlertTriangle className="h-6 w-6 text-status-warning" aria-hidden="true" />
         <h1 className="mt-3 text-lg font-semibold text-text-primary">Lecture unavailable</h1>
         <p className="mt-1.5 text-sm text-text-secondary">
           {videoQuery.error instanceof Error
@@ -569,9 +579,9 @@ export function WatchPage() {
         </p>
         <Link
           to="/courses"
-          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-accent-primary px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
+          className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-accent-primary px-3.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
         >
-          Back to Courses
+          Back to courses
         </Link>
       </div>
     );
@@ -579,21 +589,17 @@ export function WatchPage() {
 
   if (playlistQuery.isError || !playlist) {
     return (
-      <div className="mx-auto flex max-w-xl flex-col items-center justify-center rounded-xl border border-border-subtle bg-bg-surface px-6 py-16 text-center">
-        <AlertTriangle className="h-8 w-8 text-status-warning" aria-hidden="true" />
+      <div className="flex flex-col items-center justify-center py-16 text-center">
+        <AlertTriangle className="h-6 w-6 text-status-warning" aria-hidden="true" />
         <h1 className="mt-3 text-lg font-semibold text-text-primary">Playlist unavailable</h1>
         <p className="mt-1.5 text-sm text-text-secondary">
           {playlistQuery.error instanceof Error
             ? playlistQuery.error.message
             : 'The playlist for this lecture is missing.'}
         </p>
-        <button
-          type="button"
-          onClick={() => void playlistQuery.refetch()}
-          className="mt-5 rounded-lg border border-border-subtle bg-bg-elevated px-3.5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-bg-hover"
-        >
+        <Button variant="secondary" onClick={() => void playlistQuery.refetch()} className="mt-5">
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
@@ -606,6 +612,10 @@ export function WatchPage() {
   const driveMissing = video.isMissing || !playlist.isOnline;
 
   const isDriveVideo = video.sourceType === 'GDRIVE' || playlist.sourceType === 'GDRIVE';
+  const courseKey = video.courseKey || playlist.courseKey;
+  const courseTitle = video.courseTitle || playlist.courseTitle || playlist.title;
+  const currentTopicTitle =
+    video.courseTopics.find((topic) => topic.id === playlist.id)?.title ?? playlist.title;
   const optimizeBanner =
     !isDriveVideo && !video.isBrowserCompatible && !video.hasOptimizedCopy ? (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-sm text-status-warning">
@@ -666,208 +676,185 @@ export function WatchPage() {
     </div>
   );
 
+  const menuItems: DropdownMenuItem[] = [];
+  if (!isDriveVideo && !video.isBrowserCompatible && !video.hasOptimizedCopy) {
+    menuItems.push({
+      label: isOptimizing ? 'Optimizing MP4...' : 'Optimize MP4',
+      icon: RefreshCw,
+      onSelect: handleOptimize,
+      disabled: isOptimizing,
+    });
+  }
+  if (isDriveVideo) {
+    menuItems.push({
+      label: syncDrivePlaylist.isPending ? 'Syncing...' : 'Sync folder',
+      icon: RefreshCw,
+      onSelect: () => syncDrivePlaylist.mutate(playlist.id),
+      disabled: syncDrivePlaylist.isPending,
+    });
+  }
+  menuItems.push(
+    {
+      label: theaterMode ? 'Exit theater mode' : 'Theater mode',
+      icon: MonitorPlay,
+      onSelect: toggleTheaterMode,
+    },
+    {
+      label: 'Open shortcuts (?)',
+      icon: Keyboard,
+      onSelect: handleOpenShortcuts,
+    },
+  );
+
   const actionSection = (
     <div className="mt-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold leading-snug text-text-primary sm:text-xl">
-            {video.title}
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-            {isDriveVideo && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-accent-primary/30 bg-accent-primary/10 px-2 py-0.5 text-[10px] font-medium text-accent-primary"
-                title="Streaming from Google Drive"
-              >
-                <Cloud className="h-3 w-3" aria-hidden="true" />
-                Cloud
-              </span>
-            )}
-            <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium">
-              {playlist.examTag}
+      <h1 className="text-lg font-semibold leading-snug tracking-[-0.01em] text-text-primary">
+        {video.title}
+      </h1>
+      <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-text-secondary">
+        {courseKey ? (
+          <Link
+            to={`/courses/${encodeURIComponent(courseKey)}`}
+            className="transition-colors hover:text-text-primary"
+          >
+            {courseTitle}
+          </Link>
+        ) : (
+          <span>{courseTitle}</span>
+        )}
+        <span className="text-text-muted" aria-hidden="true">
+          ›
+        </span>
+        <span className="min-w-0 truncate" title={currentTopicTitle}>
+          {currentTopicTitle}
+        </span>
+        <span className="text-text-muted" aria-hidden="true">
+          ·
+        </span>
+        <span>{playlist.teacher}</span>
+        {isDriveVideo && (
+          <>
+            <span className="text-text-muted" aria-hidden="true">
+              ·
             </span>
-            <span className="rounded-full border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[10px] font-medium">
-              {playlist.subject}
+            <span
+              className="inline-flex items-center gap-1 text-text-muted"
+              title="Streaming from Google Drive"
+            >
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              Drive
             </span>
-            <span>{playlist.teacher}</span>
-            <span className="font-mono tabular-nums">{formatTime(video.durationSec)}</span>
-            {video.hasOptimizedCopy && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-status-complete/30 bg-status-complete/10 px-2 py-0.5 text-[10px] font-medium text-status-complete">
-                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                MP4 Optimized
-              </span>
-            )}
-          </div>
-        </div>
+          </>
+        )}
+      </p>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            title="Playlist speed memory"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-accent-primary/30 bg-accent-primary/10 px-2.5 py-2 font-mono text-xs font-medium tabular-nums text-accent-primary"
-          >
-            <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
-            {formatSpeed(activeSpeed)}
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              toggleComplete.mutate({
-                videoId: video.id,
-                isCompleted: !video.progress?.isCompleted,
-              })
-            }
-            disabled={toggleComplete.isPending}
-            aria-pressed={Boolean(video.progress?.isCompleted)}
-            title={
-              video.progress?.isCompleted
-                ? 'Mark as unwatched'
-                : 'Mark as completed'
-            }
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors disabled:opacity-60 ${
-              video.progress?.isCompleted
-                ? 'border-status-complete/50 bg-status-complete/15 text-status-complete'
-                : 'border-border-subtle bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-            }`}
-          >
-            {toggleComplete.isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : video.progress?.isCompleted ? (
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Circle className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            {video.progress?.isCompleted ? 'Completed' : 'Mark Complete'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAddToPlaylistOpen(true)}
-            title="Add to custom playlist"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-2 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
-          >
-            <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            Add to Playlist
-          </button>
-          <button
-            type="button"
+      <div className="mt-3 flex flex-wrap items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() =>
+            toggleComplete.mutate({
+              videoId: video.id,
+              isCompleted: !video.progress?.isCompleted,
+            })
+          }
+          disabled={toggleComplete.isPending}
+          aria-pressed={Boolean(video.progress?.isCompleted)}
+          title={video.progress?.isCompleted ? 'Mark as unwatched' : 'Mark as completed'}
+        >
+          {toggleComplete.isPending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : video.progress?.isCompleted ? (
+            <CheckCircle2 className="h-3.5 w-3.5 text-status-complete" aria-hidden="true" />
+          ) : (
+            <Circle className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          {video.progress?.isCompleted ? 'Completed' : 'Complete'}
+        </Button>
+
+        <Button size="sm" variant="ghost" onClick={handleAddNoteFromTab} title="Add note at current time">
+          <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+          Add note
+          <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono text-[10px] text-text-muted">
+            N
+          </kbd>
+        </Button>
+
+        {selectedDoc && (
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={() => setPdfSplitOpen((value) => !value)}
-            disabled={!selectedDoc}
-            aria-pressed={pdfSplitOpen && Boolean(selectedDoc)}
-            title={
-              selectedDoc
-                ? 'Open paired PDF beside the video'
-                : 'No paired PDFs or documents for this playlist'
-            }
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              pdfSplitOpen && selectedDoc
-                ? 'border-accent-primary/50 bg-accent-primary/15 text-accent-primary'
-                : 'border-border-subtle bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-            }`}
+            aria-pressed={pdfSplitOpen}
+            title="Open paired PDF beside the video"
           >
-            <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
-            PDF Split
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheaterMode}
-            aria-pressed={theaterMode}
-            title="Theater mode (T)"
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-              theaterMode
-                ? 'border-accent-primary/50 bg-accent-primary/15 text-accent-primary'
-                : 'border-border-subtle bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-            }`}
-          >
-            <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
-            Theater
-          </button>
-        </div>
+            <PanelRight
+              className={`h-3.5 w-3.5 ${pdfSplitOpen ? 'text-accent-primary' : ''}`}
+              aria-hidden="true"
+            />
+            PDF split
+          </Button>
+        )}
+
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setAddToPlaylistOpen(true)}
+          title="Save to a custom playlist"
+        >
+          <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+          Save
+        </Button>
+
+        <DropdownMenu items={menuItems} ariaLabel="Lecture actions" align="left" />
       </div>
     </div>
   );
 
-  const tabsSection = (
-    <section className="mt-5 overflow-hidden rounded-xl border border-border-subtle bg-bg-surface">
-      <div
-        role="tablist"
-        aria-label="Lecture study materials"
-        className="flex items-center gap-1 overflow-x-auto border-b border-border-subtle px-2 sm:px-3"
-      >
-        {(
-          [
-            { key: 'notes', label: 'Notes & Bookmarks', count: video.notes.length },
-            { key: 'pdfs', label: 'PDF Materials', count: video.documents.length },
-            { key: 'overview', label: 'Overview', count: null },
-          ] as Array<{ key: WatchTab; label: string; count: number | null }>
-        ).map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.key)}
-              className={`relative flex shrink-0 items-center gap-1.5 px-3 py-3 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-primary ${
-                active
-                  ? 'text-accent-primary'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              {tab.label}
-              {tab.count !== null && (
-                <span className="rounded-full bg-bg-elevated px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-text-secondary">
-                  {tab.count}
-                </span>
-              )}
-              {active && (
-                <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent-primary" />
-              )}
-            </button>
-          );
-        })}
-      </div>
+  const tabItems: Array<TabItem<WatchTab>> = [
+    { value: 'notes', label: 'Notes', count: video.notes.length },
+    { value: 'pdfs', label: 'PDFs', count: video.documents.length },
+    { value: 'details', label: 'Details' },
+  ];
 
-      <div className="p-4">
+  const tabsSection = (
+    <section className="mt-5">
+      <Tabs
+        tabs={tabItems}
+        value={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Lecture study materials"
+      />
+
+      <div className="pt-4">
         {activeTab === 'notes' && (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-text-secondary">
                 Click a timestamp to jump. Press{' '}
-                <kbd className="rounded border border-border-subtle bg-bg-elevated px-1 py-0.5 font-mono text-[10px] text-text-primary">
+                <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono text-[10px] text-text-primary">
                   N
                 </kbd>{' '}
                 while watching to save a quick note.
               </p>
-              <button
-                type="button"
-                onClick={handleAddNoteFromTab}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated px-2.5 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Button size="sm" variant="ghost" onClick={handleAddNoteFromTab}>
+                <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
                 Add note at current time
-              </button>
+              </Button>
             </div>
 
             {video.notes.length === 0 ? (
-              <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-bg-base/40 px-6 py-10 text-center">
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-bg-elevated text-text-secondary">
-                  <StickyNote className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <p className="mt-3 text-sm font-medium text-text-primary">No notes yet</p>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-text-secondary">
-                  Press <span className="font-mono text-text-primary">N</span> during the lecture
-                  to bookmark a formula, trick, PYQ, or doubt at the exact second.
-                </p>
-              </div>
+              <EmptyState
+                icon={StickyNote}
+                message="No notes yet. Press N during the lecture to bookmark a formula, trick, PYQ, or doubt at the exact second."
+                className="mt-2"
+              />
             ) : (
-              <div className="mt-3 space-y-2">
+              <div className="mt-3 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
                 {video.notes.map((note) => {
                   const meta = noteTagMeta(note.tag);
                   return (
-                    <div
-                      key={note.id}
-                      className="flex items-start gap-3 rounded-lg border border-border-subtle bg-bg-base/40 p-3"
-                    >
+                    <div key={note.id} className="flex items-start gap-3 py-3">
                       <button
                         type="button"
                         onClick={() => playerRef.current?.seekTo(note.timestampSec)}
@@ -913,18 +900,10 @@ export function WatchPage() {
         {activeTab === 'pdfs' && (
           <div>
             {video.documents.length === 0 || !selectedDoc ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-bg-base/40 px-6 py-10 text-center">
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-bg-elevated text-text-secondary">
-                  <FileText className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <p className="mt-3 text-sm font-medium text-text-primary">
-                  No study documents paired
-                </p>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-text-secondary">
-                  Place PDFs, images, or TXT notes beside the lecture videos or in a Notes/ or
-                  PDF/ subfolder, then rescan.
-                </p>
-              </div>
+              <EmptyState
+                icon={FileText}
+                message="No study documents paired. Place PDFs, images, or TXT notes beside the lecture videos or in a Notes/ or PDF/ subfolder, then rescan."
+              />
             ) : (
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -979,7 +958,7 @@ export function WatchPage() {
           </div>
         )}
 
-        {activeTab === 'overview' && (
+        {activeTab === 'details' && (
           <dl className="grid gap-x-6 gap-y-3 text-xs sm:grid-cols-2">
             {[
               ['Playlist', playlist.title],
@@ -1005,7 +984,7 @@ export function WatchPage() {
               ['Root folder', playlist.rootFolderName],
             ].map(([label, value]) => (
               <div key={label} className="min-w-0">
-                <dt className="text-[11px] uppercase tracking-wider text-text-muted">{label}</dt>
+                <dt className="text-xs text-text-muted">{label}</dt>
                 <dd className="mt-0.5 break-words text-text-primary">{value}</dd>
               </div>
             ))}
@@ -1015,13 +994,10 @@ export function WatchPage() {
     </section>
   );
 
-  const currentTopicTitle =
-    video.courseTopics.find((topic) => topic.id === playlist.id)?.title ?? playlist.title;
-
   const courseSwitcher = (
     <CourseTopicSwitcher
-      courseKey={video.courseKey || playlist.courseKey}
-      courseTitle={video.courseTitle || playlist.courseTitle || playlist.title}
+      courseKey={courseKey}
+      courseTitle={courseTitle}
       currentTopicTitle={currentTopicTitle}
       topics={video.courseTopics}
     />
@@ -1029,8 +1005,9 @@ export function WatchPage() {
 
   const sidePanel =
     pdfSplitOpen && selectedDoc ? (
-      <div className="flex h-[calc(100vh-6.5rem)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-bg-surface">
-        <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-2.5">
+      <div className="flex h-[520px] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#12151B] lg:h-[calc(100vh-88px)]">
+        {courseSwitcher}
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2.5">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-text-primary">PDF Materials</p>
             <p className="truncate text-[11px] text-text-muted" title={selectedDoc.fileName}>
@@ -1043,7 +1020,7 @@ export function WatchPage() {
                 value={selectedDoc.id}
                 onChange={(event) => setSelectedDocId(event.target.value)}
                 aria-label="Select study document"
-                className="h-8 max-w-[140px] rounded-lg border border-border-subtle bg-bg-surface px-2 text-[11px] text-text-primary focus:border-accent-primary focus:outline-none"
+                className="h-8 max-w-[140px] rounded-lg border border-[var(--border-subtle)] bg-bg-surface px-2 text-[11px] text-text-primary focus:border-accent-primary focus:outline-none"
               >
                 {video.documents.map((doc) => (
                   <option key={doc.id} value={doc.id}>
@@ -1083,11 +1060,15 @@ export function WatchPage() {
         currentVideoId={video.id}
         activeSpeed={activeSpeed}
         customPlaylist={activeCustomPlaylist}
+        headerSlot={courseSwitcher}
       />
     );
 
+  const watchGridClass =
+    'grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_420px]';
+
   return (
-    <div className={`mx-auto w-full ${theaterMode ? 'max-w-none' : 'max-w-[1400px]'}`}>
+    <div className="w-full">
       {driveMissing && (
         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-sm text-status-warning">
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1101,28 +1082,22 @@ export function WatchPage() {
       {theaterMode ? (
         <div>
           {playerSection}
-          <div className="mt-4 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className={`mt-4 ${watchGridClass}`}>
             <div className="min-w-0">
               {actionSection}
               {tabsSection}
             </div>
-            <div className="min-w-0 space-y-3 xl:sticky xl:top-20">
-              {courseSwitcher}
-              {sidePanel}
-            </div>
+            <aside className="min-w-0 lg:sticky lg:top-[68px]">{sidePanel}</aside>
           </div>
         </div>
       ) : (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className={watchGridClass}>
           <div className="min-w-0">
             {playerSection}
             {actionSection}
             {tabsSection}
           </div>
-          <div className="min-w-0 space-y-3 xl:sticky xl:top-20">
-            {courseSwitcher}
-            {sidePanel}
-          </div>
+          <aside className="min-w-0 lg:sticky lg:top-[68px]">{sidePanel}</aside>
         </div>
       )}
 

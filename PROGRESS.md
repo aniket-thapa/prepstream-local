@@ -1,9 +1,9 @@
 # PrepStream Local — Build Progress & Session Ledger
 
 ## Current Status
-- **Active Phase:** Phase 8 complete (all PRD phases 1–8 implemented)
-- **Last Completed Task:** Session 13 — Phase 8 Audit Fixes (title/course-title preservation, Drive raw paths, custom queue context, missing-video and search guards)
-- **Build Health:** `npm run typecheck` clean; `npm run build` clean; Phase 8 audit local API, mocked Drive integration, and Playwright UI smoke passed; SQLite integrity `ok`
+- **Active Phase:** Phase 9 complete (all phases complete)
+- **Last Completed Task:** Session 16 — Phase 9C Secondary Pages, Tabbed Settings & Desktop Visual Audit
+- **Build Health:** `npm run typecheck` clean; `npm run build` clean; Phase 9C Playwright multi-viewport smoke passed (146/146); offline/dark/anti-slop scan clean
 - **Blocking Issues:** None
 
 ## Phase Checklist
@@ -402,3 +402,78 @@
   - Cleanup/integrity: restored temporary auto-sync change on active Drive root back to `30`; stopped test server on 3457 (existing server on 3456 left untouched); removed QA roots, QA profiles, QA OAuth/Drive accounts, QA fixtures, thumbnails, scripts, logs; verified baseline (profile 1, rootFolder 2 [one removed, one active Drive], playlist 24, video 135, studyDocument 0, videoProgress 1, watchHistory 1, bookmarkNote 0, customPlaylist 1, customPlaylistItem 0, studySession 2, googleOAuthConfig 1, googleDriveAccount 1); PRAGMAs `journal_mode=wal`, `busy_timeout=5000`, `foreign_keys=1`, `PRAGMA integrity_check=ok`.
 - **Known Notes:** Legacy Drive playlists without `driveRelativeSegments` cannot switch root name/course mode until resynced (UI/API returns 409 with sync message). The existing production server on port 3456 still runs pre-audit backend code; restart via `./launch.sh` or `npm start` to load fixes. Uncommitted worktree remains.
 - **Next Action:** Restart production server if desired to load audit fixes; no further Phase 8 work pending.
+
+### Phase 9: UI/UX Distillation & Anti-Slop Design System Overhaul
+#### Phase 9A: Shared UI Primitives & Minimal App Shell
+- [x] Refined CSS tokens in `client/src/styles/index.css` (hairline borders, off-white text, quiet accents)
+- [x] Unified `client/src/components/ui/` primitives (`Button`, `IconButton`, `Input`, `Select`, `DropdownMenu`, `Tabs`, `Modal`, `EmptyState`, `Skeleton`)
+- [x] Minimal TopBar (clean height `52px`, centered `Ctrl+K` trigger, compact right cluster) & aligned Sidebar (auto-collapse on `/watch`)
+- [x] Global responsive desktop container widths (`1360px` standard / `1800px` watch page)
+
+#### Phase 9B: Core Study Flows Redesign (Home, Courses, Course Detail, Watch Page)
+- [x] Home Page simplified: single clean Continue Watching band + Recent Courses grid (removed duplicate stats/banners)
+- [x] Courses Page: YouTube-style borderless thumbnail cards, dot-separated metadata, `⋯` overflow menu, compact single-row filter bar
+- [x] Course Detail Page: streamlined header, clean collapsible Topic rows (no box-in-box nesting)
+- [x] Watch Page: responsive 1280px–2560px grid, distraction-free video framing, compact single-row action bar, clean underline tabs for Notes/PDF
+
+#### Phase 9C: Secondary Pages, Tabbed Settings & Desktop Visual Audit
+- [x] Settings Page refactored into 4 clean tabs (`Library`, `Google Drive`, `Playback`, `Backup & Share`)
+- [x] History, Revision Hub & Analytics Pages decluttered (unified table/list density, clean KPI typography without loud stat cards)
+- [x] Full anti-slop audit & multi-viewport verification (`1280x720`, `1440x900`, `1920x1080`)
+
+### Session 14 — Phase 9A Shared UI Primitives & Minimal App Shell
+- **Date:** 2027-01-01
+- **Goal:** Execute only Phase 9A: refined dark tokens, shared UI primitives, minimal TopBar/Sidebar shell, watch-page sidebar auto-collapse, and standardized desktop content widths without backend changes.
+- **Files Created:**
+  - Client: `client/src/components/ui/{cn,Button,IconButton,Input,Select,DropdownMenu,Tabs,Modal,EmptyState,Skeleton}.tsx`
+- **Files Modified:**
+  - Client: `client/src/styles/index.css`, `client/index.html`, `client/src/store/uiStore.ts`, `client/src/components/layout/{TopBar,Sidebar,MainShell}.tsx`
+  - Control: `PROGRESS.md`
+- **Verification:**
+  - `npm run typecheck` — server and client passed with 0 errors.
+  - `npm run build` — Prisma generate + Vite production build into `server/public` + server `tsc` passed (only existing non-blocking Vite chunk-size warning).
+  - Live runtime smoke on built server (port 3457): `/api/health` 200, `/settings`, `/courses`, `/watch/test` SPA routes 200.
+  - Offline/dark scan: only local `http://localhost` fallbacks in LAN/Google callback helpers; no external CDN/font/runtime URLs; no light-mode classes; no gradients or glowing shadows in base CSS.
+  - Playwright shell smoke (Chromium headless, built SPA, 23/23 PASS, 0 console errors, 0 external requests): exact palette tokens (`#0B0D10`, `#12151B`, `#191D26`, `#222733`, `#ECEEF2`, `#939AA6`, `#636A75`, rgba hairlines); TopBar `52px` hairline; minimalist wordmark, compact `Search...`/`Ctrl K`, idle sync icon not spinning, LAN/profile buttons; 6 sidebar labels (`Home`, `Courses`, `History`, `Notes`, `Analytics`, `Settings`), `216px` expanded width, `h-9` rows, max 4 pinned, no uppercase eyebrows; standard wrapper fills 1224 below max at 1440 and caps at 1360 at 1920; watch page sidebar auto-collapses to `60px`, main padding `60px`, wrapper capped at 1800, manual toggle expands to `216px`; below `1280px` watch sidebar hides and drawer opens; standard sidebar returns to `216px` on non-watch route.
+  - Cleanup: stopped temporary test server on port 3457 (pre-existing server on 3456 untouched); removed temporary `/tmp/opencode/p9a-*` scripts/logs.
+- **Known Notes:** Phase 9B/C page redesigns intentionally not started; existing pages still use their prior layout classes while inheriting the refined tokens. Shared primitives are ready for Phase 9B/C migration.
+- **Next Action:** Start Phase 9B — redesign Home, Courses, Course Detail, and Watch Page using the Phase 9A primitives and palette.
+
+### Session 15 — Phase 9B Core Study Flows Redesign
+- **Date:** 2027-01-01
+- **Goal:** Execute only Phase 9B: simplify Home, Courses, Course Detail, and Watch Page using Phase 9A primitives; align player popover styling; preserve all existing study features and dark-mode/offline guarantees.
+- **Files Modified:**
+  - Client: `client/src/api/types.ts`, `client/src/pages/{HomePage,CoursesPage,CourseDetailPage,WatchPage}.tsx`, `client/src/components/course/{CourseCard,CourseTopicSwitcher}.tsx`, `client/src/components/playlist/{PlaylistCard,PlaylistQueuePanel,VideoRow,RemainingTimeBadge}.tsx`, `client/src/components/player/{CustomVideoPlayer,DynamicSpeedPopover,SpeedMenu,ShortcutsModal}.tsx`
+  - Server: `server/src/routes/homeRoutes.ts` (continue-watching payload now includes `courseTitle`, `relativePath`, `subject` fields for the single metadata line)
+  - Control: `PROGRESS.md`
+- **Verification:**
+  - `npm run typecheck` — server + client passed with 0 errors.
+  - `npm run build` — Prisma generate + Vite production build into `server/public` + server `tsc` passed (only existing non-blocking Vite chunk-size warning).
+  - Live runtime smoke on built server port 3457: `/api/health` 200; `/` Home rendered Continue Watching strip with progress bar, `Resume`, inline daily goal, and Recent courses grid; `/courses` rendered single-row filter toolbar (`Filter courses`, Exam/Subject/Source/Teacher/Sort, `Courses | Topics` toggle) and borderless cards with 12px thumbnail radius, 15px/500 titles, dot metadata, 3px progress bar, remaining overlay, hover `⋯` menu; `/courses/:courseKey` rendered breadcrumb, single metadata line, `Resume course`, `⋯` menu, slim progress bar, search filter auto-expanding matching topic, and collapsible hairline topic rows; `/watch/:videoId` rendered responsive grid (`928px + 380px` at 1440, `1308px + 420px` at 1920), single-row action strip (`Complete`, `Add note N`, `Save`, menu), underline `Notes | PDFs | Details` tabs, calm `#12151B` sticky queue with Topic Switcher, and `?` shortcuts modal via menu item. Default playback, resume toast, `N` quick note popover, `T` theater mode toggle, and `Zap` Dynamic Speed popover (`#191D26`, presets visible) all functional.
+  - Temporary QA fixture (generated 3s MP4 + PDF, registered as temp local root) verified `PDF split` action shows only with documents, side-by-side `iframe` loads, close returns to queue, PDFs tab lists/previews document, and content switcher remains in the panel; fixture root removed, QA thumbnail deleted, DB restored/cleaned, and pre-existing DOCKER course untouched (7 topics/33 videos, integrity ok, WAL/busy_timeout/foreign_keys verified).
+  - Playwright checks: 0 console errors, 0 page errors, 0 external requests; viewport checks at 1440×900 and 1920×1080.
+  - Offline/dark scan: no external CDN/font/runtime URLs; only localhost fallbacks remain; no light-mode classes outside intentional player overlay `bg-white/xx`; no uppercase eyebrows, gradients, or noisy shadows in redesigned study flows.
+  - Cleanup: stopped temporary server on port 3457, removed `/tmp/opencode/p9b-*`, QA fixture/cache leftovers; no server left on ports 3456/3457.
+- **Known Notes:** Phase 9C (Settings tabs, secondary pages, full multi-viewport anti-slop audit) intentionally not started. Home continue-watching metadata expects new server field but falls back safely to playlist title/subject when absent.
+- **Next Action:** Start Phase 9C — refactor Settings into 4 tabs (`Library`, `Google Drive`, `Playback`, `Backup & Share`), declutter History/Revision Hub/Analytics, and run full anti-slop + multi-viewport audit.
+
+### Session 16 — Phase 9C Secondary Pages, Tabbed Settings & Desktop Visual Audit
+- **Date:** 2027-01-01
+- **Goal:** Execute only Phase 9C: refactor Settings into 4 tabs, declutter History/Revision Hub/Analytics, sweep client for anti-slop violations, verify desktop layouts at 1280x720 / 1440x900 / 1920x1080, and preserve all existing features without backend changes.
+- **Files Modified:**
+  - Client: `client/src/pages/{SettingsPage,HistoryPage,RevisionHubPage,AnalyticsPage}.tsx` (rewritten), `client/src/components/folders/GoogleDriveSettingsSection.tsx` (restyled and collapsible OAuth setup), `client/src/components/layout/CommandPalette.tsx`, `client/src/components/playlist/CustomPlaylistManager.tsx`, `client/src/components/share/LanShareQrModal.tsx`, `client/src/components/folders/{ServerFolderBrowserModal,DriveFolderBrowserModal}.tsx` (uppercase kicker removals)
+  - Control: `PROGRESS.md`
+- **Implementation:**
+  - Settings uses `Tabs` (`Library`, `Google Drive`, `Playback`, `Backup & Share`) inside `max-w-3xl`; hairline folder rows show source/mode/counts/scanned metadata with `⋯` menu (`Sync now`, `Switch mode`, `Remove`), one `Add local folder` CTA, inline auto-sync select for Drive roots, collapsed rescan action; Drive tab wraps OAuth setup (collapsed when configured with `Edit credentials`), connected accounts with status dots + `Add Drive folder`, and disconnect confirm; Playback tab exposes default speed, autoplay toggle, daily goal, and Skip Silence defaults (enabled, threshold, skip speed, trigger delay) through existing profile PATCH; Backup & Share rows cover LAN QR modal, JSON export, and JSON import with summary/errors.
+  - History uses compact horizontal YouTube-style rows, sentence-case date groups (kept PRD `This week` bucket alongside `Today`, `Yesterday`, `Earlier`), hover-revealed `×` delete, quiet `Clear history`, search/subject filters, pagination, empty state, and confirm modal.
+  - Revision Hub uses a single filter bar plus scannable hairline note rows: clickable `font-mono` timestamp link, title, clamped preview, single tag dot + label, metadata line, and `⋯` `Edit`/`Delete` menu; replaced card grid while preserving server filters, 50-note `Load More Notes` pagination, inline edit form, tag pills, and empty states.
+  - Analytics uses a typographic 4-metric KPI strip (`Today`, `Streak`, `Total studied`, `Silence saved`) separated by hairline borders (no heavy cards), goal progress line under Today, `lectures completed` as quiet header metadata, followed by hairline 90-day consistency heatmap with legend and minimal subject bars.
+- **Verification:**
+  - `npm run typecheck` — server and client passed with 0 errors.
+  - `npm run build` — Prisma generate + Vite production build into `server/public` + server `tsc` passed (only existing non-blocking Vite chunk-size warning).
+  - Live built server on port 3457 with QA profile + temporary local fixture (`/tmp/opencode/p9c-fixture/QA Course/Topic A/lec1.mp4`) and seeded progress/history/note.
+  - Playwright headless Chromium across `1280x720`, `1440x900`, `1920x1080`: 146/146 checks passed, 0 console errors, 0 page errors, 0 external requests. Verified Settings 4 tabs, `max-w-3xl` width, Library folder row + `⋯` menu items, Drive setup/accounts, all Playback rows + PATCH persistence for speed/autoplay/goal/silence, Backup rows + LAN QR modal open/close; History Today group, metadata, search empty state, hover-revealed delete; Revision Hub note row timestamp monospace font, tag dot/label, filters, `⋯` menu, edit form + PATCH persistence; Analytics 4 KPI labels in one row with transparent non-card backgrounds, 90 heatmap cells, subject bar, completed-lectures meta; zero horizontal overflow, zero uppercase kickers, and dark canvas `#0B0D10` on every page/viewport.
+  - Anti-slop scan: no `uppercase`, `tracking-widest`, raw `bg-white` (outside intentional player opacity utilities), `#FFFFFF`/harsh white surfaces, or `dark:` classes in `client/src`; no external URLs/CDNs/fonts in `client/index.html` or `client/src` (localhost-only fallbacks remain). Remaining `animate-pulse` occurrences are loading skeletons plus the intentional Dynamic Speed skipping status pulse required by PRD; `bg-gradient-to-t` remains only on the player control bar overlay.
+  - Cleanup: stopped temporary server on port 3457; removed QA root/profile via SQLite cascade, QA thumbnail, `/tmp/opencode/p9c-*` artifacts, and temporary node_modules symlink; DB baseline restored (profiles 1, notes 0, history 3, roots 1, playlists 7, videos 33, progress 2, sessions 2, custom 1, items 0), `PRAGMA integrity_check=ok`, WAL/foreign_keys intact; ports 3456/3457 free.
+- **Known Notes:** History intentionally retains the PRD `This week` bucket between `Yesterday` and `Earlier`. Analytics keeps `Lectures completed` as header metadata to preserve the metric without a fifth KPI card. Remaining arbitrary Tailwind values are functional viewport/player/modal clamps and the fixed app shell geometry, intentionally left unchanged.
+- **Next Action:** Phase 9 complete; all PRD phases (1–9) implemented and audited. No further work pending.

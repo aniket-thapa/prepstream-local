@@ -38,7 +38,7 @@ export const VideoRow = memo(function VideoRow({
       <Link
         to={`/watch/${video.id}${linkSearch}`}
         aria-current={isActive ? 'true' : undefined}
-        className="flex min-w-0 flex-1 gap-2.5 p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+        className="flex min-w-0 flex-1 gap-2.5 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
       >
         <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-lg bg-bg-elevated sm:w-28">
           <img
